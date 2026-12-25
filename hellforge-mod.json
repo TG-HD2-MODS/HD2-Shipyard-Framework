@@ -2,7 +2,7 @@
   "format": 1,
   "id": "tg.shipyard",
   "name": "Shipyard",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Swaps the inside of your Super Destroyer for a whole other ship. Each ship is a mod of its own.",
   "gameplay": true,
   "code": {

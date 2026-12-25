@@ -56,11 +56,12 @@ static int Take(Ship* s, const char* what, Line* given, Orbital** last)
     else if (Same(what, "outside")) Name(&l, s->outside, sizeof s->outside);
     else if (Same(what, "origin")) Place(&l, s->origin);
     else if (Same(what, "spawn")) Place(&l, s->spawn);
-    else if (Same(what, "look"))
+    else if (Same(what, "look") || Same(what, "glow"))
     {
-        if (ROOM_FOR(s->looks_n, MAX_LOOKS))
+        int glow = Same(what, "glow");
+        if (glow ? ROOM_FOR(s->glows_n, MAX_GLOWS) : ROOM_FOR(s->looks_n, MAX_LOOKS))
         {
-            Look* k = &s->looks[s->looks_n++];
+            Look* k = glow ? &s->glows[s->glows_n++] : &s->looks[s->looks_n++];
             Name(&l, k->unit, sizeof k->unit);
             if (More(&l)) Place(&l, k->at);
             if (More(&l)) k->yaw = Number(&l, -360.0f, 360.0f);

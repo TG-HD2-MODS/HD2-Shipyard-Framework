@@ -19,14 +19,14 @@ enum { PROP_WAITS, PROP_THERE, PROP_AWAY };
 static uint64_t asked[MAX_PROPS]; /* the game's packages asked for, for the whole session */
 static int asked_n;
 
-enum { MAX_UNITS = MAX_LOOKS + MAX_SOLIDS + MAX_LAMPS + MAX_PROPS };
+enum { MAX_UNITS = MAX_LOOKS + MAX_GLOWS + MAX_SOLIDS + MAX_LAMPS + MAX_PROPS };
 static struct
 {
     RoomState state;
     const Ship* ship;
     void* world;
     float clock, prop_clock;
-    int next, units_n, lamps, prop_done[MAX_PROPS];
+    int next, units_n, lamps, glows, prop_done[MAX_PROPS];
     uint32_t units[MAX_UNITS];
 } R;
 
@@ -299,6 +299,14 @@ RoomState RoomTick(HfMod* mod, float dt)
                 continue;
             }
             i -= s->solids_n;
+            if (i < s->glows_n) /* without one the room is only darker */
+            {
+                Turned(s, s->glows[i].at, s->glows[i].yaw, 1.0f, pose);
+                if (Spawn(mod, &e, s->glows[i].unit, pose)) R.glows++;
+                else hf->log(mod, "%s: a glow is not there: %s", s->name, s->glows[i].unit);
+                continue;
+            }
+            i -= s->glows_n;
             if (i < s->lamps_n && g_settings.lamps)
             {
                 Turned(s, s->lamps[i], 0.0f, 1.0f, pose);
@@ -307,7 +315,7 @@ RoomState RoomTick(HfMod* mod, float dt)
             }
             R.state = ROOM_UP;
             R.clock = 0.0f;
-            hf->log(mod, "%s: %d rooms, %d solid boxes and %d of %d lamps are up", s->name, s->looks_n, s->solids_n, R.lamps, s->lamps_n);
+            hf->log(mod, "%s: %d rooms, %d solid boxes, %d of %d glows and %d of %d lamps are up", s->name, s->looks_n, s->solids_n, R.glows, s->glows_n, R.lamps, s->lamps_n);
         }
         return R.state;
     }

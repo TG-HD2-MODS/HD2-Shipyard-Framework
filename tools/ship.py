@@ -187,8 +187,17 @@ def write_data(folder, space, models):
     for g in models:
         names = [m["name"] for m in glb(folder / "models" / f"{g}.glb").get("materials", [])]
         out.append({"model": f"models/{g}.glb", "name": f"{space}/{g}", "materials": {n: f"{space}/m_{n}" for n in names}})
+    out += [{"shader": "transparent", "name": f"{space}/glow_{g}", "dxbc": "glow/glow.dxbc", "mesh": {"obj": f"glow/{g}.obj", "yUp": False, "unitSpace": True}} for g in glows(folder)]
     lines = ",\n".join("        " + json.dumps(r) for r in out)
     (folder / "hellforge-data.json").write_text('{\n  "format": 1,\n  "patches": [\n    { "package": "%s/rooms", "load": "request", "resources": [\n%s\n    ] }\n  ]\n}\n' % (space, lines))
+
+
+def glows(folder):
+    """Rooms with a glow/<room>.obj: lamps, screens, holograms and glass, drawn by glow/glow.dxbc."""
+    names = sorted(p.stem for p in (folder / "glow").glob("*.obj"))
+    if names and not (folder / "glow" / "glow.dxbc").is_file():
+        raise Bad("glow/glow.dxbc is missing")
+    return names
 
 
 def glb(path):
@@ -211,7 +220,7 @@ def space_of(folder):
 
 def write_rooms(folder, models, solids, layout):
     space = space_of(folder)
-    lines = [BEGIN] + [f"look {space}/{g}" for g in models]
+    lines = [BEGIN] + [f"look {space}/{g}" for g in models] + [f"glow {space}/glow_{g}" for g in glows(folder)]
     for s in solids:
         values = s["center"] + s["half"] + ([s.get("yaw", 0), s.get("pitch", 0)] if s.get("yaw") or s.get("pitch") else [])
         lines.append("solid " + " ".join(num(float(v)) for v in values))
@@ -268,7 +277,7 @@ def art(folder, source):
     if not models:
         raise Bad("the art folder has no .glb files")
     solids = [s for group in (data.values() if isinstance(data, dict) else [data]) for s in group]
-    for where in ("models", "textures"):
+    for where in ("models", "textures", "glow"):
         (folder / where).mkdir(exist_ok=True)
         for old in (folder / where).glob("*.*"):
             old.unlink()
@@ -276,6 +285,10 @@ def art(folder, source):
         shutil.copy(source / f"{g}.glb", folder / "models")
     for t in list(source.glob("*.png")) + list((source / "textures").glob("*.png")):
         shutil.copy(t, folder / "textures")
+    for t in (source / "glow").glob("*.*"):
+        shutil.copy(t, folder / "glow")
+    if not any((folder / "glow").iterdir()):
+        (folder / "glow").rmdir()
     if (source / "lamps.json").is_file():
         layout["lamps"] = json.loads((source / "lamps.json").read_text())
     layout.setdefault("lamps", lamps_of(layout["rooms"]))
@@ -286,15 +299,15 @@ def art(folder, source):
 # ---- checks -------------------------------------------------------------------------------------------------------
 
 def read_ship(folder):
-    s = {"origin": [0, 0, 500], "looks": [], "solids": [], "lamps": [], "pods": [], "stations": {}, "prices": [], "sold": [], "orbitals": []}
+    s = {"origin": [0, 0, 500], "looks": [], "glows": [], "solids": [], "lamps": [], "pods": [], "stations": {}, "prices": [], "sold": [], "orbitals": []}
     for line in (folder / "ship.txt").read_text().splitlines():
         w = line.split("#")[0].split()
         if not w:
             continue
         if w[0] in ("origin", "spawn"):
             s[w[0]] = [float(v) for v in w[1:4]]
-        elif w[0] == "look":
-            s["looks"].append(w[1])
+        elif w[0] in ("look", "glow"):
+            s[w[0] + "s"].append(w[1])
         elif w[0] == "solid":
             v = [float(x) for x in w[1:]] + [0.0, 0.0]
             s["solids"].append({"center": v[:3], "half": v[3:6], "yaw": v[6], "pitch": v[7]})
@@ -418,10 +431,10 @@ def check(folder):
     data = json.loads((folder / "hellforge-data.json").read_text())
     made = {r["name"]: r for p in data["patches"] for r in p["resources"] if "name" in r}
     for r in made.values():
-        for k in ("model", "texture"):
-            if k in r and not (folder / r[k]).is_file():
-                raise Bad(f"{r[k]} is missing")
-    for u in ship["looks"]:
+        for f in [r[k] for k in ("model", "texture", "dxbc") if k in r] + ([r["mesh"]["obj"]] if "mesh" in r else []):
+            if not (folder / f).is_file():
+                raise Bad(f"{f} is missing")
+    for u in ship["looks"] + ship["glows"]:
         if u not in made:
             raise Bad(f"ship.txt looks for {u}, which hellforge-data.json does not make")
     for u, r in made.items():
@@ -442,8 +455,8 @@ def check(folder):
         far = math.dist((0, 0, 0), [a + b for a, b in zip(ship["origin"], s["center"])]) + max(s["half"])
         if far > 1800:
             raise Bad(f"the solid at {s['center']} reaches {far:.0f} m from the world's middle, 1800 is the most")
-    if len(ship["solids"]) > 1024 or len(ship["looks"]) > 96 or len(ship["lamps"]) > 256 or len(ship["pods"]) > 8:
-        raise Bad("too many solids, looks, lamps or hellpods")
+    if len(ship["solids"]) > 1024 or len(ship["looks"]) > 96 or len(ship["glows"]) > 96 or len(ship["lamps"]) > 256 or len(ship["pods"]) > 8:
+        raise Bad("too many solids, looks, glows, lamps or hellpods")
     warbond = folder / "hellforge-warbonds.json"
     if shop_of(ship, manifest, (folder / "card.png").is_file()) != (json.loads(warbond.read_text()) if warbond.is_file() else None):
         raise Bad("the price in ship.txt is not the one on sale: run ship.py shop")

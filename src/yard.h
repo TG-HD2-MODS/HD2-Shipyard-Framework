@@ -8,10 +8,11 @@
 #include <string.h>
 #include "hellforge_mod.h"
 
-#define YARD_BUILD 5
+#define YARD_BUILD 6
 #define YARD_ID "tg.shipyard"
 #define MAX_SHIPS 32
 #define MAX_LOOKS 96
+#define MAX_GLOWS 96
 #define MAX_SOLIDS 1024
 #define MAX_LAMPS 256
 #define MAX_PODS 8
@@ -52,7 +53,7 @@ typedef struct Ship
     char mod[NAME_SIZE], folder[1024];
     char name[64], about[256], package[NAME_SIZE], outside[NAME_SIZE];
     float origin[3], spawn[3];
-    Look looks[MAX_LOOKS];
+    Look looks[MAX_LOOKS], glows[MAX_GLOWS]; /* a glow may fail to come up, a look may not */
     Solid solids[MAX_SOLIDS];
     float lamps[MAX_LAMPS][3], pods[MAX_PODS][3];
     Prop props[MAX_PROPS];
@@ -60,7 +61,7 @@ typedef struct Ship
     Price prices[MAX_PRICES];
     Picture picture;
     Orbital orbitals[MAX_ORBITALS];
-    int looks_n, solids_n, lamps_n, pods_n, props_n, spots_n, prices_n, orbitals_n;
+    int looks_n, glows_n, solids_n, lamps_n, pods_n, props_n, spots_n, prices_n, orbitals_n;
 } Ship;
 
 extern Ship* g_ships[MAX_SHIPS];

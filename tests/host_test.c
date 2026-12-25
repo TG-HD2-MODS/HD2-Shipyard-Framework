@@ -59,7 +59,8 @@ static uint32_t n_objects;
 static uint8_t worlds[2][0x231000];
 static int world_now, alive, refuse_after = -1;
 
-static uint8_t Can(uint64_t t, uint64_t n) { return n != Hash("tg/none/none") && (n != 0xEF3A4136B21592CBull || game_loads > 0) && n != 0xDEC89A1588C9D726ull; }
+static uint64_t no_glow;
+static uint8_t Can(uint64_t t, uint64_t n) { return n != Hash("tg/none/none") && (no_glow == 0 || n != no_glow) && (n != 0xEF3A4136B21592CBull || game_loads > 0) && n != 0xDEC89A1588C9D726ull; }
 static Object* Of(uint32_t h) { return h >= 1 && h <= n_objects && objects[h - 1].alive ? &objects[h - 1] : NULL; }
 static uint32_t Make(uint64_t r, const float* p) { Object* o = &objects[n_objects++]; o->head[2] = n_objects; o->resource = r; o->alive = 1; memcpy(o->pose, p, 64); alive++; return n_objects; }
 static int seen_solid, look_after_solid;
@@ -320,7 +321,7 @@ int main(int argc, char** argv)
 
 #define GOOD "ship 1\nname A\npackage a/b/rooms\nlook a/b/hall\nsolid 0 0 -0.5 10 10 0.5\nspawn 0 0 0\n"
     Refused("", "empty"); Refused("ship 2\n", "ship 1"); Refused("name A\n", "ship 1"); Refused(GOOD "wall 1 2 3\n", "line 7"); Refused(GOOD "solid 1 2 3\n", "line 7");
-    Refused(GOOD "lamp 1 2 nan\n", "line 7"); Refused(GOOD "lamp 1 2 3 4\n", "line 7"); Refused(GOOD "spawn 50 0 0\n", "under the spawn"); Refused(GOOD "station armory 30 0 0\n", "under a station");
+    Refused(GOOD "lamp 1 2 nan\n", "line 7"); Refused(GOOD "glow\n", "line 7"); Refused(GOOD "lamp 1 2 3 4\n", "line 7"); Refused(GOOD "spawn 50 0 0\n", "under the spawn"); Refused(GOOD "station armory 30 0 0\n", "under a station");
     Refused(GOOD "station bar 0 0 0\n", "line 7"); Refused(GOOD "origin 0 0 1790\nlamp 0 0 0\nsolid 0 0 50 1 1 1\n", "too far"); Refused(GOOD "orbital x\n", "an orbital needs"); Refused(GOOD "orbital x\ncode ABC\n", "line 8");
     Refused(GOOD "title x\n", "line 7"); Refused(GOOD "price gold 5\n", "line 7"); Refused(GOOD "price medals 251\n", "line 7"); Refused(GOOD "price medals 5\nprice medals 6\n", "line 8"); Refused(GOOD "orbital x\nblast 94 444 1 9 5 5\n", "line 8"); Refused("ship 1\nname A\npackage p\nspawn 0 0 0\n", "one look");
     { static Ship s; char why[200]; CHECK(ShipParse(&s, GOOD, why, sizeof why) && s.origin[2] == 500.0f); }
@@ -387,7 +388,7 @@ int main(int argc, char** argv)
     /* aboard: seen before solid, the stations with it, the aircraft in the hangar */
     Run(8);
     CHECK(High() && fabsf(Me()[1] - 4) < 0.1f && !look_after_solid && !strcmp(ShipState(), "You are aboard Flagship."));
-    CHECK(alive == ship_units + g_ships[1]->looks_n + g_ships[1]->solids_n + g_ships[1]->lamps_n + 3);
+    CHECK(alive == ship_units + g_ships[1]->looks_n + g_ships[1]->solids_n + g_ships[1]->glows_n + g_ships[1]->lamps_n + 3);
     /* the Pelican's package is asked of the game, and Eagle One is the first of its three that can be had */
     CHECK(game_loads == 1 && Standing(0xEF3A4136B21592CBull) == 1 && Standing(Hash("tg/buzzard_port/bomber")) == 1);
     CHECK(!Standing(0xDEC89A1588C9D726ull) && Standing(0x4E401CC877093220ull) == 1 && !Standing(0x2EA01CB1676ACA29ull));
@@ -452,6 +453,11 @@ int main(int argc, char** argv)
     Key(); Click("OPTIONS"); CHECK(!See("PRICE:")); Draws(".options"); Click("HELLPODS"); CHECK(g_settings.hellpods && Sees("ABOARD")); Click("SHIPS"); Click("FLAGSHIP"); Click("FLY THIS SHIP"); Run(12);
     CHECK(HellpodsMoved() && fabsf(Of(*(uint32_t*)(ent_desc[31] + 12))->pose[12] - 11) < 0.01f && fabsf(Of(*(uint32_t*)(ent_desc[31] + 12))->pose[13] + 110) < 0.01f);
     Stand(11, -119, -4); CHECK(High());
+
+    /* a glow that is not there: the ship is boarded without it */
+    CHECK(g_ships[1]->glows_n == 16 && Standing(Hash("tg/flagship/glow_bridge")) == 1);
+    Fly("SUPER DESTROYER"); Run(4); no_glow = Hash("tg/flagship/glow_bridge"); Fly("FLAGSHIP"); Run(8); no_glow = 0;
+    CHECK(High() && Standing(Hash("tg/flagship/glow_bridge")) == 0 && Standing(Hash("tg/flagship/glow_hangar")) == 1 && Standing(Hash("tg/flagship/bridge")) == 1);
 
     /* a room that is not there: the player stays below, and nothing is left behind */
     Fly("SUPER DESTROYER"); Run(4); CHECK(!High());

@@ -27,7 +27,8 @@ With modelled rooms, put them in a folder and use `ship.py art ships/my-ship <fo
 - one `.glb` for each room, in the layout's coordinates, with a node named `body`;
 - `solids.json`: a list of `{"center": [x,y,z], "half": [x,y,z], "yaw": 0, "pitch": 0}`, in degrees, at least 0.5 m thick;
 - for each material name, `<material>_albedo.png`, `<material>_mra.png` and `<material>_normal.png`;
-- if you like, `lamps.json`: a list of `[x, y, z]`.
+- if you like, `lamps.json`: a list of `[x, y, z]`;
+- if you like, a `glow` folder for lit screens, holograms and glass: `<room>.obj` for each room that has some, in the layout's coordinates and Z up, and `glow.dxbc`, the compiled shader that draws them all (HellForge's `transparent` shader host).
 
 ## ship.txt
 
@@ -41,6 +42,7 @@ One thing on each line. `#` starts a comment. Metres, Z up, +Y to the bow. If a 
 | `origin x y z` | where the ship stands in the world; `0 0 500` without it. Nothing may be further than 1,800 m from 0 0 0 |
 | `spawn x y z` | where the player appears |
 | `look <unit> [x y z [yaw]]` | a room |
+| `glow <unit> [x y z [yaw]]` | something lit in a room. If it is not there the ship is still boarded, and the log says so |
 | `solid x y z hx hy hz [yaw pitch]` | a solid box: its middle, half its sizes, its turn. A tilted one is a ramp |
 | `lamp x y z` | a lamp |
 | `station <kind> x y z` | `war_table`, `armory`, `ship_management`, `control_center`, `arcade`, `deck_officer`, `service_tech`, `helm_1`, `helm_2`, `loadout` |
