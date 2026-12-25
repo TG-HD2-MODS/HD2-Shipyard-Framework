@@ -1,0 +1,11 @@
+__pycache__/
+bin/
+obj/
+out/
+*.dll
+*.lib
+*.pdb
+*.o
+*.zip
+.hellforge-*
+*.blend1

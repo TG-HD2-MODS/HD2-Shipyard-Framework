@@ -1,0 +1,54 @@
+Developer Section License, version 1.0
+
+Copyright (c) 2026 Riggs (riggs11) and the Deck Crew Modding Team
+
+Original project: https://github.com/riggs11/deck-crew-developer-section
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software, its source code and its accompanying files (the "Software"), to
+use, copy, modify, merge, publish, distribute, fork and build on the Software,
+including releasing modified or derived versions, subject to the following
+conditions:
+
+1. Attribution. Every copy, fork, modified version or derived work of the
+   Software that you publish or distribute, as source or as a built mod, must
+   clearly and visibly:
+   a. credit Riggs as the original author;
+   b. credit the Deck Crew Modding Team; and
+   c. include a working link to the original project:
+      https://github.com/riggs11/deck-crew-developer-section
+
+2. Where the attribution goes. The attribution in condition 1 must appear:
+   a. in the README (or equivalent description file) of the source, fork or
+      package; and
+   b. on every public page where the work is offered for download or shown,
+      such as a GitHub repository or release page, a Nexus Mods page, a
+      mod-manager listing or a video description, in the page's description
+      text and not only inside downloadable files.
+
+3. Notices. This license text and the NOTICE file must be kept, unchanged, in
+   all copies and in all substantial portions of the Software. You may add your
+   own copyright notice for your own changes, but you may not remove or alter
+   the existing ones.
+
+4. No misrepresentation. You may not claim that you wrote the original
+   Software, and modified versions must be plainly marked as modified and must
+   not be presented as the original.
+
+5. Third-party content. This license covers only the work of the copyright
+   holders above. Helldivers 2 game content belongs to its owners and is not
+   licensed by this document. Third-party assets bundled with the built mod
+   (including KitBash3D and GT Grid assets, used under the author's licences)
+   are not covered by this license and may not be extracted or reused. Anything
+   that uses this Software must follow the terms of HellForge and of the game.
+
+6. Termination. If you break any of these conditions, your permission under this
+   license ends automatically. It comes back if you fix the breach within
+   30 days of becoming aware of it.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

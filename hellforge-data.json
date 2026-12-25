@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "patches": [
+    { "package": "tg/shipyard/parts", "load": "request", "resources": [
+        {"texture": "textures/hidden.png", "name": "tg/shipyard/hidden", "format": "bc1"},
+        {"texture": "textures/hidden_normal.png", "name": "tg/shipyard/hidden_normal", "format": "bc5"},
+        {"type": "material", "copy": "0xCCCD68522D7E714E", "name": "tg/shipyard/m_hidden", "textures": {"0xAC652E43": "tg/shipyard/hidden", "0x756F6FA6": "tg/shipyard/hidden", "0xCAED6CD6": "tg/shipyard/hidden_normal"}},
+        {"model": "models/collider.glb", "name": "tg/shipyard/collider", "materials": {"Hidden": "tg/shipyard/m_hidden"}, "physics": "0xBA3B19B108D09758"}
+    ] }
+  ]
+}

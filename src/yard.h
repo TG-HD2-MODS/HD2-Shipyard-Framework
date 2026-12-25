@@ -1,0 +1,143 @@
+/* Shipyard: swaps the Super Destroyer's inside for a ship from another mod's folder. Each ship is a mod of its own with a
+ * ship.txt and a data package, and needs no code. */
+#ifndef YARD_H
+#define YARD_H
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "hellforge_mod.h"
+
+#define YARD_BUILD 3
+#define YARD_ID "tg.shipyard"
+#define MAX_SHIPS 32
+#define MAX_LOOKS 96
+#define MAX_SOLIDS 1024
+#define MAX_LAMPS 256
+#define MAX_PODS 8
+#define MAX_PROPS 32
+#define MAX_SPOTS 24
+#define MAX_PRICES 6
+#define MAX_ORBITALS 8 /* a ship */
+#define NAME_SIZE 96
+
+typedef struct Look { char unit[NAME_SIZE]; float at[3], yaw; } Look;
+typedef struct Solid { float at[3], half[3], yaw, pitch; } Solid; /* degrees */
+typedef struct Prop { char unit[NAME_SIZE], package[NAME_SIZE], mod[NAME_SIZE]; float at[3], yaw, scale; } Prop; /* mod "-": the game's own */
+typedef struct Currency { const char* name; const char* shown; uint32_t id; int most; } Currency; /* most: what a player can hold */
+#define CURRENCIES 6
+extern const Currency kCurrencies[CURRENCIES]; /* buy.c */
+typedef struct Price { int currency, amount; uint32_t id; } Price; /* id: the warbond item that is this part of the price */
+typedef struct Picture { uint32_t width, height; uint8_t* rgba; } Picture;
+
+/* A place in the ship for one of the Super Destroyer's own stations. */
+typedef enum Station { ST_WAR_TABLE, ST_ARMORY, ST_MANAGEMENT, ST_CONTROL, ST_ARCADE, ST_DECK_OFFICER, ST_TECH, ST_HELM_1, ST_HELM_2, ST_LOADOUT, ST_COUNT } Station;
+typedef struct Spot { Station station; float at[3]; } Spot;
+
+typedef struct Orbital
+{
+    char key[33], title[64], about[256], code[12];
+    uint32_t blast, damage, shell;  /* the game's rows it copies */
+    float damage_scale, radius[3];  /* full damage, outer, shockwave */
+    int salvos, shots;
+    float every, pause;             /* seconds between two shells of a salvo, and between two salvos */
+    float length, width;            /* metres: the area, long side across the throw */
+    float cooldown;
+    int uses;
+    uint32_t type, round, burst, hurt; /* what HellForge gave: stratagem, projectile, explosion, damage. 0: none */
+} Orbital;
+
+typedef struct Ship
+{
+    char mod[NAME_SIZE], folder[1024];
+    char name[64], about[256], package[NAME_SIZE], outside[NAME_SIZE];
+    float origin[3], spawn[3];
+    Look looks[MAX_LOOKS];
+    Solid solids[MAX_SOLIDS];
+    float lamps[MAX_LAMPS][3], pods[MAX_PODS][3];
+    Prop props[MAX_PROPS];
+    Spot spots[MAX_SPOTS];
+    Price prices[MAX_PRICES];
+    Picture picture;
+    Orbital orbitals[MAX_ORBITALS];
+    int looks_n, solids_n, lamps_n, pods_n, props_n, spots_n, prices_n, orbitals_n;
+} Ship;
+
+extern Ship* g_ships[MAX_SHIPS];
+extern int g_ship_count;
+
+/* shipfile.c: 0 and a reason when the text is no good */
+int ShipParse(Ship* ship, const char* text, char* why, size_t why_size);
+
+/* ids.c */
+uint32_t ShipHash(const char* text);
+uint32_t WarbondItemId(const char* mod, const char* warbond, const char* item);
+
+/* buy.c */
+typedef enum Owned { OWNED_NO, OWNED_YES, OWNED_UNKNOWN } Owned;
+Owned Bought(HfMod* mod, uint32_t item);
+Owned ShipOwned(HfMod* mod, const Ship* ship);
+int Held(HfMod* mod, uint32_t item);
+void BuyShip(HfMod* mod, const Ship* ship);
+void BuyTick(HfMod* mod, float dt);
+int BuyWaiting(void);
+const char* BuyNote(void);   /* how the last purchase went, "" */
+void BuyForget(void);        /* that note is old */
+
+/* platform.c */
+char* ReadText(const char* folder, const char* file, size_t most); /* to free(); NULL: not there or too big */
+void PictureRead(const char* folder, Picture* out); /* the folder's preview.img */
+typedef struct Settings { char ship[NAME_SIZE]; int stations, hellpods, lamps, key, tab[2]; } Settings; /* tab: the middle of the SHIPS tab in Ship Management, in 1920 x 1080 */
+extern Settings g_settings;
+void SettingsLoad(HfMod* mod);
+int SettingsSave(void);
+
+/* body.c: this player's Helldiver */
+#define HELLDIVER 0x4D1C334D294DFA97ull
+extern uint32_t g_body;
+int EntityAt(HfMod* mod, uint32_t entity, float out[3]);
+int Teleport(HfMod* mod, uint32_t entity, const float to[3]);
+int OpenMenu(HfMod* mod, int32_t presenter); /* 1: asked for */
+int MenuOpen(HfMod* mod);
+
+/* room.c */
+typedef enum RoomState { ROOM_NONE, ROOM_LOADING, ROOM_BUILDING, ROOM_UP, ROOM_FAILED } RoomState;
+void RoomBegin(HfMod* mod, const Ship* ship);
+RoomState RoomTick(HfMod* mod, float dt);
+void RoomRemove(HfMod* mod);   /* takes the units away */
+void RoomForget(void);         /* the ship's world is gone, and the units with it */
+int RoomGone(HfMod* mod);      /* the world was changed under it */
+
+/* stations.c */
+void StationsForget(void);
+void StationsSpawned(const HfSpawnEvent* e);
+void StationsMove(HfMod* mod, const Ship* ship);
+void StationsBack(HfMod* mod);
+int StationMoved(Station s);
+int HellpodsMoved(void);
+void PadsReset(void);
+typedef enum PadHit { PAD_NONE, PAD_HELLPOD } PadHit;
+PadHit PadsTick(HfMod* mod, const Ship* ship, const float at[3], float dt);
+
+/* orbitals.c */
+void OrbitalsAdd(const HfApi* hf, HfMod* mod);
+void OrbitalsRows(HfMod* mod);
+int OrbitalsUsed(HfMod* mod, const HfStratagemEvent* e);
+void OrbitalsMessage(HfMod* mod, const HfMessageEvent* e);
+void OrbitalsTick(HfMod* mod, float dt);
+void OrbitalsClear(void);
+
+/* main.c */
+extern int g_want;            /* the ship this player wants, -1: the Super Destroyer */
+int IsJoiner(HfMod* mod);
+const char* ShipState(void);  /* for the menu */
+void ShipChoose(HfMod* mod, int index);
+int ShipFlying(void);
+int ShipBelow(void);          /* 1: the ship is up and the player went down to the hellpods */
+void ShipBackUp(void);
+
+/* menu.c */
+void MenuAdd(const HfApi* hf, HfMod* mod);
+void MenuTick(HfMod* mod, float dt, int aboard);
+int PickerOpen(void);
+#endif
