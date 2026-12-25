@@ -47,7 +47,10 @@ static uintptr_t Base(const char* m, size_t* n) { return (uintptr_t)game; }
 static int Matches(uintptr_t a, const char* p) { CHECK(a == (uintptr_t)game + 0x5A2BB0); return 1; }
 static int Read(uintptr_t a, void* b, size_t n) { memcpy(b, (void*)a, n); return 0; }
 static int package_state = HF_PACKAGE_RESIDENT, loads;
-static int Load(HfMod* m, uint64_t p) { loads++; return package_state; }
+#define PELICANS 0x131FE264B7380717ull /* the game's, not in HellForge's catalogue */
+static int Load(HfMod* m, uint64_t p) { loads++; return p == PELICANS ? 0 : package_state; }
+static uint64_t package_map[32]; static HfPackageSystem package_system = {package_map, 16}; static int game_loads;
+static void AskPackage(void* s, const uint64_t* p, uint32_t n) { CHECK(s == &package_system && n == 1 && *p == PELICANS); game_loads++; }
 
 /* ---- the world */
 typedef struct Object { uint32_t head[4]; uint64_t resource; int alive; float pose[16]; } Object;
@@ -56,7 +59,7 @@ static uint32_t n_objects;
 static uint8_t worlds[2][16];
 static int world_now, alive, refuse_after = -1;
 static void* World(void) { return worlds[world_now]; }
-static uint8_t Can(uint64_t t, uint64_t n) { return n != Hash("tg/none/none"); }
+static uint8_t Can(uint64_t t, uint64_t n) { return n != Hash("tg/none/none") && (n != 0xEF3A4136B21592CBull || game_loads > 0) && n != 0xDEC89A1588C9D726ull; }
 static Object* Of(uint32_t h) { return h >= 1 && h <= n_objects && objects[h - 1].alive ? &objects[h - 1] : NULL; }
 static uint32_t Make(uint64_t r, const float* p) { Object* o = &objects[n_objects++]; o->head[2] = n_objects; o->resource = r; o->alive = 1; memcpy(o->pose, p, 64); alive++; return n_objects; }
 static int seen_solid, look_after_solid;
@@ -70,6 +73,10 @@ static void* SpawnUnit(void* w, const uint64_t* r, const uint64_t* n, const floa
     return &objects[Make(*r, p) - 1];
 }
 static void* Unit(uint32_t h) { return Of(h); }
+static uint8_t Alive(uint32_t h) { return Of(h) != NULL; }
+static uint64_t NameOf(uint32_t h) { return Of(h)->resource; }
+static void* unit_list[8001]; static uint8_t unit_ages[8001]; static HfUnitRegistry registry = {.objects = unit_list, .count = 8001, .generations = unit_ages};
+static int Standing(uint64_t r) { int n = 0; for (uint32_t i = 0; i < n_objects; i++) n += objects[i].alive && objects[i].resource == r; return n; }
 static const float* NodeAt(uint32_t h, int32_t n) { return Of(h) ? Of(h)->pose + 12 : NULL; }
 static void SetAt(uint32_t h, int32_t n, const float* p) { CHECK(Of(h) != NULL); if (Of(h)) memcpy(Of(h)->pose + 12, p, 12); }
 static void Destroy(void* w, const uint32_t* u, uint32_t n) { for (uint32_t i = 0; i < n; i++) { CHECK(Of(u[i]) != NULL); if (Of(u[i])) { Of(u[i])->alive = 0; alive--; } } }
@@ -93,15 +100,16 @@ static HfProgression* progress;
 static uintptr_t Function(HfMod* m, const char* n)
 {
     static const struct { const char* name; void* fn; } all[] = {{"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit},
-        {"UnitNodeWorldPosition", (void*)NodeAt}, {"WorldQueueUnitsDestroy", (void*)Destroy}, {"UnitSetLocalPosition", (void*)SetAt}, {"EntityDescriptor", (void*)EntDesc}, {"OpenMenuPresenter", (void*)OpenPresenter}};
+        {"UnitNodeWorldPosition", (void*)NodeAt}, {"WorldQueueUnitsDestroy", (void*)Destroy}, {"UnitSetLocalPosition", (void*)SetAt}, {"EntityDescriptor", (void*)EntDesc}, {"OpenMenuPresenter", (void*)OpenPresenter}, {"RequestPackages", (void*)AskPackage}, {"UnitAlive", (void*)Alive}, {"UnitResourceName", (void*)NameOf}};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (!strcmp(all[i].name, n)) return (uintptr_t)all[i].fn;
     CHECK(!"a known function"); return 0;
 }
 static uintptr_t Global(HfMod* m, const char* n)
 {
-    static void* cell[3];
-    cell[0] = &motion; cell[1] = &menu; cell[2] = progress;
-    return !strcmp(n, "MotionManager") ? (uintptr_t)&cell[0] : !strcmp(n, "MenuStates") ? (uintptr_t)&cell[1] : !strcmp(n, "Progression") ? (uintptr_t)&cell[2] : 0;
+    static void* cell[5];
+    cell[0] = &motion; cell[1] = &menu; cell[2] = progress; cell[3] = &package_system; cell[4] = &registry;
+    for (uint32_t i = 0; i < n_objects; i++) unit_list[i + 1] = &objects[i];
+    return !strcmp(n, "MotionManager") ? (uintptr_t)&cell[0] : !strcmp(n, "MenuStates") ? (uintptr_t)&cell[1] : !strcmp(n, "Progression") ? (uintptr_t)&cell[2] : !strcmp(n, "PackageSystem") ? (uintptr_t)&cell[3] : !strcmp(n, "UnitRegistry") ? (uintptr_t)&cell[4] : 0;
 }
 
 /* ---- the overlay: the screens, drawn into a list of commands that the clicks look their buttons up in. Written out as text when
@@ -347,10 +355,18 @@ int main(int argc, char** argv)
     teleport_fails = 1; Click("FLY THIS SHIP"); CHECK(!is_open[1] && g_want == 1);
     Run(8); CHECK(!High() && strstr(ShipState(), "Close this terminal")); menu.presenter = 0; Run(0.1f); CHECK(!is_open[2]);
 
+    /* the game's package map is as full as it may get: the Pelican is not asked for, and the ship does without it */
+    for (int i = 0; i < 24; i += 2) package_map[i] = 7;
+    Run(8); CHECK(High() && game_loads == 0 && !Standing(0xEF3A4136B21592CBull)); memset(package_map, 0, sizeof package_map);
+    Fly("SUPER DESTROYER"); Run(4); CHECK(!High() && alive == ship_units); seen_solid = look_after_solid = 0; Fly("FLAGSHIP");
+
     /* aboard: seen before solid, the stations with it, the aircraft in the hangar */
     Run(8);
     CHECK(High() && fabsf(Me()[1] - 4) < 0.1f && !look_after_solid && !strcmp(ShipState(), "You are aboard Flagship."));
-    CHECK(alive == ship_units + g_ships[1]->looks_n + g_ships[1]->solids_n + g_ships[1]->lamps_n + 2);
+    CHECK(alive == ship_units + g_ships[1]->looks_n + g_ships[1]->solids_n + g_ships[1]->lamps_n + 3);
+    /* the Pelican's package is asked of the game, and Eagle One is the first of its three that can be had */
+    CHECK(game_loads == 1 && Standing(0xEF3A4136B21592CBull) == 1 && Standing(Hash("tg/buzzard_port/bomber")) == 1);
+    CHECK(!Standing(0xDEC89A1588C9D726ull) && Standing(0x4E401CC877093220ull) == 1 && !Standing(0x2EA01CB1676ACA29ull));
     CHECK(fabsf(Of(*(uint32_t*)(ent_desc[20] + 12))->pose[14] - 500) < 0.01f && fabsf(PosOf(22)[1] - 13.3f) < 0.01f && fabsf(PosOf(22)[2] - 499.8f) < 0.01f);
     CHECK(StationMoved(ST_WAR_TABLE) && StationMoved(ST_ARMORY) && !StationMoved(ST_MANAGEMENT) && !HellpodsMoved());
 
@@ -369,7 +385,7 @@ int main(int argc, char** argv)
     CHECK(!High() && alive == ship_units && fabsf(Me()[0] - 1) < 0.01f && fabsf(PosOf(22)[2] - 20.04f) < 0.01f && fabsf(Of(*(uint32_t*)(ent_desc[20] + 12))->pose[14] - 20.24f) < 0.01f);
 
     /* the other ship, straight from one to the next */
-    Fly("FLAGSHIP"); Run(8); CHECK(High());
+    Fly("FLAGSHIP"); Run(8); CHECK(High() && game_loads == 1 && Standing(0xEF3A4136B21592CBull) == 1);
     Fly("DRILL HALL"); Run(12);
     CHECK(High() && !strcmp(ShipState(), "You are aboard Drill Hall.") && alive == ship_units + g_ships[0]->looks_n + g_ships[0]->solids_n + g_ships[0]->lamps_n);
     /* a mission and back: the world went, so nothing is destroyed twice, and the ship is there again */

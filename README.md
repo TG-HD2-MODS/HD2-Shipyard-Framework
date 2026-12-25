@@ -1,10 +1,10 @@
 # Shipyard
 
-Pre-Release Build 3
+Pre-Release Build 4
 
 Swaps the inside of your Super Destroyer for a whole other ship, chosen and bought from a menu made to look like the game's own Ship Management. Each ship is a mod of its own that you add beside this one.
 
-**For HellForge 0.6.0-nightly.20261221.** Nothing here has run in the game yet.
+**For HellForge 0.6.0-nightly.20261221.** Pre-Release Build 3 has run in the game: the menu, both ships, their solid floors, the moved stations and the way back all work.
 
 ![The ship menu, drawn outside the game with a stand-in font](docs/ship-menu.png)
 

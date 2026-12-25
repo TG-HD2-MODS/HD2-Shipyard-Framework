@@ -15,6 +15,10 @@
 #define LOAD_SECONDS 40.0f
 #define A_TICK 12 /* units spawned in one update, so that boarding does not freeze the game */
 
+enum { PROP_WAITS, PROP_THERE, PROP_AWAY };
+static uint64_t asked[MAX_PROPS]; /* the game's packages asked for, for the whole session */
+static int asked_n;
+
 enum { MAX_UNITS = MAX_LOOKS + MAX_SOLIDS + MAX_LAMPS + MAX_PROPS };
 static struct
 {
@@ -124,6 +128,55 @@ static int Installed(HfMod* mod, const char* id)
     return 0;
 }
 
+/* load_package takes only the packages HellForge's catalogue names and the mods' own. Any other package of the game's, such as the
+ * one the Pelican's model is in, is asked for here with the call load_package itself uses. That call has no room to spare when the
+ * map it writes to is full, so it is left alone well before. Asked for once, the package stays for the session. */
+static int AskGame(HfMod* mod, uint64_t id)
+{
+    HfFn_RequestPackages request = hf_fn_RequestPackages(mod);
+    HfPackageSystem* system = hf_global_PackageSystem(mod);
+    HfPackageSystem now;
+    uint32_t used = 0;
+    if (id == 0 || asked_n == MAX_PROPS || request == NULL || system == NULL || HF_API(mod)->read((uintptr_t)system, &now, sizeof now) != 0) return 0;
+    if (now.map == NULL || now.capacity < 16 || now.capacity > 65536) return 0;
+    for (uint32_t i = 0; i < now.capacity; i++)
+    {
+        uint64_t key;
+        if (HF_API(mod)->read((uintptr_t)now.map + i * 16u, &key, sizeof key) != 0) return 0;
+        used += key != 0;
+    }
+    if (used * 4 >= now.capacity * 3) return 0;
+    request(system, &id, 1);
+    asked[asked_n++] = id;
+    return 1;
+}
+
+/* Whether a prop's unit can be had: HF_PACKAGE_LOADING, HF_PACKAGE_RESIDENT, or 0 for never. The package "-" is for units the game
+ * has loaded on its own ship anyway. */
+static int PropState(HfMod* mod, const Engine* e, const Prop* p)
+{
+    int there = e->can(UNIT_TYPE, Resource(mod, p->unit)) & 0xFF;
+    if (!strcmp(p->package, "-")) return there ? HF_PACKAGE_RESIDENT : 0;
+    uint64_t id = Resource(mod, p->package);
+    for (int i = 0; i < asked_n; i++) if (asked[i] == id) return there ? HF_PACKAGE_RESIDENT : HF_PACKAGE_LOADING;
+    int got = HF_API(mod)->load_package(mod, id);
+    return got != 0 ? got : AskGame(mod, id) ? HF_PACKAGE_LOADING : 0;
+}
+
+/* Several props for the same place are tried in their order, until one is there. PLACE_FREE: this one's turn. */
+enum { PLACE_FREE, PLACE_WAIT, PLACE_TAKEN };
+static int Place(int i)
+{
+    const Prop* all = R.ship->props;
+    for (int k = 0; k < i; k++)
+    {
+        if (memcmp(all[k].at, all[i].at, sizeof all[k].at) != 0) continue;
+        if (R.prop_done[k] == PROP_THERE) return PLACE_TAKEN;
+        if (R.prop_done[k] == PROP_WAITS) return PLACE_WAIT;
+    }
+    return PLACE_FREE;
+}
+
 /* Aircraft and other extras come when their packages have loaded. The ship does without the ones that do not. */
 static void Props(HfMod* mod, const Engine* e, float dt)
 {
@@ -134,14 +187,62 @@ static void Props(HfMod* mod, const Engine* e, float dt)
     {
         const Prop* p = &R.ship->props[i];
         float pose[16];
-        if (R.prop_done[i]) continue;
-        if (!Installed(mod, p->mod)) { R.prop_done[i] = 1; hf->log(mod, "prop: %s stays away, the mod %s is not installed", p->unit, p->mod); continue; }
-        int got = hf->load_package(mod, Resource(mod, p->package));
+        if (R.prop_done[i] != PROP_WAITS) continue;
+        int place = Place(i);
+        if (place == PLACE_WAIT) continue;
+        if (place == PLACE_TAKEN) { R.prop_done[i] = PROP_AWAY; continue; }
+        if (!Installed(mod, p->mod)) { R.prop_done[i] = PROP_AWAY; hf->log(mod, "prop: %s stays away, the mod %s is not installed", p->unit, p->mod); continue; }
+        int got = PropState(mod, e, p);
         if (got == HF_PACKAGE_LOADING && R.clock < LOAD_SECONDS) continue;
-        R.prop_done[i] = 1;
-        if (got != HF_PACKAGE_RESIDENT) { hf->log(mod, "prop: %s stays away, its package did not load", p->unit); continue; }
+        R.prop_done[i] = PROP_AWAY;
+        if (got != HF_PACKAGE_RESIDENT) { hf->log(mod, "prop: %s stays away, its package %s", p->unit, got == 0 ? "cannot be had" : "did not load in time"); continue; }
         Turned(R.ship, p->at, p->yaw, p->scale, pose);
-        hf->log(mod, "prop: %s %s", p->unit, Spawn(mod, e, p->unit, pose) ? "is there" : "is NOT there");
+        if (Spawn(mod, e, p->unit, pose)) R.prop_done[i] = PROP_THERE;
+        hf->log(mod, "prop: %s %s", p->unit, R.prop_done[i] == PROP_THERE ? "is there" : "is NOT there");
+    }
+}
+
+/* Once a session, aboard: which units the world has, into the log, with how many of each and where the first is. The game's own ship
+ * is among them, which is how its hull is found. */
+static void Survey(HfMod* mod)
+{
+    enum { KINDS = 1500, A_LINE = 4 };
+    static struct { uint64_t name; int n; float at[3]; } kinds[KINDS];
+    static int done;
+    const HfApi* hf = HF_API(mod);
+    HfFn_UnitAlive lives = hf_fn_UnitAlive(mod);
+    HfFn_UnitResourceName name_of = hf_fn_UnitResourceName(mod);
+    HfFn_UnitNodeWorldPosition where = hf_fn_UnitNodeWorldPosition(mod);
+    HfUnitRegistry* registry = hf_global_UnitRegistry(mod);
+    HfUnitRegistry all;
+    int kinds_n = 0, units = 0;
+    if (done) return;
+    done = 1;
+    if (lives == NULL || name_of == NULL || where == NULL || registry == NULL || hf->read((uintptr_t)registry, &all, sizeof all) != 0) return;
+    for (uint32_t i = 0; i < all.count && i < 1u << 22; i++)
+    {
+        uintptr_t unit = 0;
+        uint8_t generation = 0;
+        if (hf->read((uintptr_t)all.objects + i * 8u, &unit, 8) != 0 || unit == 0 || hf->read((uintptr_t)all.generations + i, &generation, 1) != 0) continue;
+        uint32_t handle = (uint32_t)generation << 22 | i;
+        if (handle == 0 || !(lives(handle) & 0xFF)) continue;
+        uint64_t name = name_of(handle);
+        const float* at = where(handle, 0);
+        int k = 0;
+        units++;
+        while (k < kinds_n && kinds[k].name != name) k++;
+        if (k == KINDS || at == NULL) continue;
+        if (k == kinds_n) { kinds[k].name = name; kinds[k].n = 0; memcpy(kinds[k].at, at, sizeof kinds[k].at); kinds_n++; }
+        kinds[k].n++;
+    }
+    hf->log(mod, "survey: %d units of %d kinds", units, kinds_n);
+    for (int k = 0; k < kinds_n; k += A_LINE)
+    {
+        char line[400];
+        int n = 0;
+        for (int j = k; j < k + A_LINE && j < kinds_n; j++)
+            n += snprintf(line + n, sizeof line - (size_t)n, " %016llx*%d@%.1f,%.1f,%.1f", (unsigned long long)kinds[j].name, kinds[j].n, kinds[j].at[0], kinds[j].at[1], kinds[j].at[2]);
+        hf->log(mod, "survey:%s", line);
     }
 }
 
@@ -195,5 +296,6 @@ RoomState RoomTick(HfMod* mod, float dt)
         return R.state;
     }
     Props(mod, &e, dt);
+    if (R.clock > 5.0f) Survey(mod);
     return R.state;
 }

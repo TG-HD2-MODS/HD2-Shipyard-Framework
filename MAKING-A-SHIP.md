@@ -45,7 +45,7 @@ One thing on each line. `#` starts a comment. Metres, Z up, +Y to the bow. If a 
 | `lamp x y z` | a lamp |
 | `station <kind> x y z` | `war_table`, `armory`, `ship_management`, `control_center`, `arcade`, `deck_officer`, `service_tech`, `helm_1`, `helm_2`, `loadout` |
 | `hellpod x y z` | up to 8 |
-| `prop <unit> <package> <mod or -> x y z yaw scale` | an aircraft or other extra. It is left out when its mod is not installed |
+| `prop <unit> <package> <mod or -> x y z yaw scale` | an aircraft or other extra. It is left out when its mod is not installed. The package is `-` for a unit the game has loaded aboard its own ship anyway. Several props for exactly the same place are tried in their order, until one is there |
 | `price <currency> <amount> [<strike>]` | what the ship costs, one line for each currency. Without any, the ship is free |
 | `sell <currency> <amount> <strike>` | a strike on sale that the ship does not need |
 

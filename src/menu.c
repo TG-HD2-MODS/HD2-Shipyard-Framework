@@ -341,7 +341,7 @@ static void ShipDetails(const View* v, const Row* r, int row)
     }
 }
 
-typedef struct Picker { int up, tab, chosen, first; float held; } Picker; /* held: how long the mouse is down on PURCHASE */
+typedef struct Picker { int up, tab, active, chosen, first; float held; } Picker; /* active: the ship flown when chosen was last set by itself; held: how long the mouse is down on PURCHASE */
 
 static void ShipsPage(const View* v, Picker* p)
 {
@@ -431,7 +431,8 @@ static int DrawPicker(void* user, const HfDraw* d, const HfInput* in, float dt)
     if (in->closing) { p.up = 0; __atomic_store_n(&g_picker_open, 0, __ATOMIC_RELEASE); return 0; }
     Look_(&v);
     Pen(d, in);
-    if (!p.up) p = (Picker){.up = 1, .chosen = v.active, .first = v.active >= ROWS ? v.active - ROWS + 1 : 0};
+    /* opened with its key, the first look at the ships may be from before the last flight: the ship flown is chosen again then */
+    if (!p.up || p.active != v.active) p = (Picker){.up = 1, .tab = p.up ? p.tab : 0, .active = v.active, .chosen = v.active, .first = v.active >= ROWS ? v.active - ROWS + 1 : 0};
     if (p.held > 0.0f) p.held += dt;
 
     d->backdrop(0.80f, 1.0f, 22.0f);
