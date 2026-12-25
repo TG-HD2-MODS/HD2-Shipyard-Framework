@@ -44,7 +44,7 @@ static uintptr_t ShotRow(uint32_t i) { return (uintptr_t)&shot[i - 400]; }
 
 static uint8_t* game;
 static uintptr_t Base(const char* m, size_t* n) { return (uintptr_t)game; }
-static int Matches(uintptr_t a, const char* p) { CHECK(a == (uintptr_t)game + 0x5A2BB0); return 1; }
+static int Matches(uintptr_t a, const char* p) { CHECK(a == (uintptr_t)game + 0x5A2BB0 || a == (uintptr_t)game + 0x689BC0); return 1; }
 static int Read(uintptr_t a, void* b, size_t n) { memcpy(b, (void*)a, n); return 0; }
 static int package_state = HF_PACKAGE_RESIDENT, loads;
 #define PELICANS 0x131FE264B7380717ull /* the game's, not in HellForge's catalogue */
@@ -56,9 +56,9 @@ static void AskPackage(void* s, const uint64_t* p, uint32_t n) { CHECK(s == &pac
 typedef struct Object { uint32_t head[4]; uint64_t resource; int alive; float pose[16]; } Object;
 static Object objects[8000];
 static uint32_t n_objects;
-static uint8_t worlds[2][16];
+static uint8_t worlds[2][0x231000];
 static int world_now, alive, refuse_after = -1;
-static void* World(void) { return worlds[world_now]; }
+
 static uint8_t Can(uint64_t t, uint64_t n) { return n != Hash("tg/none/none") && (n != 0xEF3A4136B21592CBull || game_loads > 0) && n != 0xDEC89A1588C9D726ull; }
 static Object* Of(uint32_t h) { return h >= 1 && h <= n_objects && objects[h - 1].alive ? &objects[h - 1] : NULL; }
 static uint32_t Make(uint64_t r, const float* p) { Object* o = &objects[n_objects++]; o->head[2] = n_objects; o->resource = r; o->alive = 1; memcpy(o->pose, p, 64); alive++; return n_objects; }
@@ -73,6 +73,30 @@ static void* SpawnUnit(void* w, const uint64_t* r, const uint64_t* n, const floa
     return &objects[Make(*r, p) - 1];
 }
 static void* Unit(uint32_t h) { return Of(h); }
+static void* world_units[8000];
+static void* World(void)
+{
+    uint8_t* w = worlds[world_now]; void* list = world_units;
+    for (uint32_t i = 0; i < n_objects; i++) world_units[i] = objects[i].alive ? &objects[i] : NULL;
+    memcpy(w + 0x2305B8, &n_objects, 4); memcpy(w + 0x2305C0, &list, 8);
+    return w;
+}
+/* the camera: its unit's local pose, and the frame that is rendered with it */
+static uint32_t camera; static float camera_pose[16];
+static uint32_t Cameras(uint32_t h) { return h == camera; }
+static const float* LocalAt(uint32_t h, int32_t n) { return Of(h) ? Of(h)->pose + 12 : NULL; }
+static const float* LocalPose(uint32_t h, int32_t n) { static float none[16]; return h == camera ? camera_pose : none; }
+static void SetLocalPose(uint32_t h, int32_t n, const float* p) { CHECK(h == camera); memcpy(camera_pose, p, 64); }
+static int updated; static void Update(void* w, void* u) { CHECK(u == Of(camera)); updated++; }
+static uint64_t (*step)(void*); static uint64_t EngineStep(void* app) { return 77; }
+static int HookAt(HfMod* m, uintptr_t t, void* d, void** o) { step = (uint64_t (*)(void*))d; *o = (void*)EngineStep; return 0; }
+static void Render(float x, float y, float z, int looks_up)
+{
+    static const float ahead[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0}, down[16] = {1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0};
+    memcpy(camera_pose, looks_up ? ahead : down, 64); camera_pose[9] = x; camera_pose[10] = y; camera_pose[11] = z;
+    if (step) CHECK(step(NULL) == 77);
+    float seen[16] = {0}; memcpy(seen + 12, camera_pose + 9, 12); memcpy(worlds[world_now] + 0x230920, seen, 64);
+}
 static uint8_t Alive(uint32_t h) { return Of(h) != NULL; }
 static uint64_t NameOf(uint32_t h) { return Of(h)->resource; }
 static void* unit_list[8001]; static uint8_t unit_ages[8001]; static HfUnitRegistry registry = {.objects = unit_list, .count = 8001, .generations = unit_ages};
@@ -100,7 +124,7 @@ static HfProgression* progress;
 static uintptr_t Function(HfMod* m, const char* n)
 {
     static const struct { const char* name; void* fn; } all[] = {{"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit},
-        {"UnitNodeWorldPosition", (void*)NodeAt}, {"WorldQueueUnitsDestroy", (void*)Destroy}, {"UnitSetLocalPosition", (void*)SetAt}, {"EntityDescriptor", (void*)EntDesc}, {"OpenMenuPresenter", (void*)OpenPresenter}, {"RequestPackages", (void*)AskPackage}, {"UnitAlive", (void*)Alive}, {"UnitResourceName", (void*)NameOf}};
+        {"UnitNodeWorldPosition", (void*)NodeAt}, {"WorldQueueUnitsDestroy", (void*)Destroy}, {"UnitSetLocalPosition", (void*)SetAt}, {"EntityDescriptor", (void*)EntDesc}, {"OpenMenuPresenter", (void*)OpenPresenter}, {"UnitLocalPosition", (void*)LocalAt}, {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPose", (void*)SetLocalPose}, {"UpdateUnit", (void*)Update}, {"UnitNumCameras", (void*)Cameras}, {"RequestPackages", (void*)AskPackage}, {"UnitAlive", (void*)Alive}, {"UnitResourceName", (void*)NameOf}};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (!strcmp(all[i].name, n)) return (uintptr_t)all[i].fn;
     CHECK(!"a known function"); return 0;
 }
@@ -288,7 +312,7 @@ int main(int argc, char** argv)
     api.log = Log; api.last_log = LastLog; api.on = On; api.subscribe = Subscribe; api.on_game_thread = OnThread; api.game_state = GameState; api.session = Session; api.set_status = Status;
     api.resource_hash = Hash; api.mods = Mods; api.add_damage = AddDamage; api.add_explosion = AddBlast; api.add_projectile = AddShot; api.add_stratagem = AddStrat; api.add_stratagem_category = AddCategory;
     api.damage_row = DamageRow; api.projectile_row = ShotRow; api.module_base = Base; api.code_matches = Matches; api.read = Read; api.load_package = Load; api.is_authority = Authority;
-    api.function = Function; api.global = Global; api.add_screen = AddScreen; api.screen_show = ScreenShow; api.share_set = ShareSet; api.share_get = ShareGet; api.send = Send; api.spawn_projectile = Shoot;
+    api.function = Function; api.global = Global; api.hook = HookAt; api.add_screen = AddScreen; api.screen_show = ScreenShow; api.share_set = ShareSet; api.share_get = ShareGet; api.send = Send; api.spawn_projectile = Shoot;
 
     /* the ids are HellForge's own: these two come from its ModWarbonds.ItemId (tests/hellforge_check) */
     CHECK(WarbondItemId("tg.flagship", "ship", "price-medals") == (uint32_t)strtoul(argv[3], NULL, 10));
@@ -369,6 +393,39 @@ int main(int argc, char** argv)
     CHECK(!Standing(0xDEC89A1588C9D726ull) && Standing(0x4E401CC877093220ull) == 1 && !Standing(0x2EA01CB1676ACA29ull));
     CHECK(fabsf(Of(*(uint32_t*)(ent_desc[20] + 12))->pose[14] - 500) < 0.01f && fabsf(PosOf(22)[1] - 13.3f) < 0.01f && fabsf(PosOf(22)[2] - 499.8f) < 0.01f);
     CHECK(StationMoved(ST_WAR_TABLE) && StationMoved(ST_ARMORY) && !StationMoved(ST_MANAGEMENT) && !HellpodsMoved());
+
+    /* the galactic map: the rooms come down around the game's own table and the old bridge goes, and the camera glides instead of
+     * flying down through space. What stops the player stays. */
+    {
+        const float one[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        float shell[16], eye[16]; memcpy(shell, one, 64); shell[14] = 21; memcpy(eye, one, 64);
+        uint32_t bridge = Make(0xCE2566805C9E893Aull, shell), planet = Make(5, shell), table = *(uint32_t*)(ent_desc[20] + 12); camera = Make(6, eye);
+        uint32_t room = 0, solid = 0;
+        for (uint32_t i = 0; i < n_objects; i++) if (objects[i].alive) { if (objects[i].resource == Hash("tg/flagship/bridge")) room = i + 1; if (objects[i].resource == Hash("tg/shipyard/collider")) solid = i + 1; }
+        float table_up = Of(table)->pose[14], solid_at = Of(solid)->pose[14], step_z = 0;
+        for (int i = 0; i < 30; i++) { Render(0, 8, 502, 1); Run(0.02f); }
+        CHECK(camera_pose[11] == 502 && updated == 0);
+        menu.presenter = 15; Run(0.02f); Render(0, 8, 502, 1);
+        CHECK(fabsf(Of(room)->pose[14] - 20.24f) < 0.01f && fabsf(Of(room)->pose[13] - 4.7f) < 0.01f && Of(solid)->pose[14] == solid_at && Of(bridge)->pose[14] < -1000 && Of(planet)->pose[14] == 21);
+        CHECK(fabsf(Of(table)->pose[14] - 20.84f) < 1 && Of(table)->pose[14] < table_up - 400 && fabsf(camera_pose[11] - 22.24f) < 0.01f && fabsf(camera_pose[10] - 12.7f) < 0.01f);
+        float last = camera_pose[11];
+        for (int i = 0; i <= 60; i++) { float t = i / 60.0f; Run(0.02f); Render(0, 8 + 7 * t, 502 - 477 * t * t * (3 - 2 * t), t < 0.5f); step_z = fmaxf(step_z, fabsf(camera_pose[11] - last)); last = camera_pose[11]; }
+        for (int i = 0; i < 40; i++) { Run(0.02f); Render(0, 15, 25, 0); step_z = fmaxf(step_z, fabsf(camera_pose[11] - last)); last = camera_pose[11]; }
+        CHECK(camera_pose[11] == 25 && camera_pose[10] == 15 && camera_pose[5] == -1 && step_z < 1.0f);
+        menu.presenter = 0;
+        for (int i = 0; i <= 60; i++) { float t = 1 - i / 60.0f; Run(0.02f); Render(0, 9 + 6 * t, 502 - 477 * t * t * (3 - 2 * t), t < 0.5f); step_z = fmaxf(step_z, fabsf(camera_pose[11] - last)); last = camera_pose[11]; CHECK(Of(room)->pose[14] < 30); }
+        CHECK(step_z < 1.0f && last < 30);
+        for (int i = 0; i < 60; i++) { Run(0.02f); Render(0, 9, 502, 1); }
+        CHECK(camera_pose[11] == 502 && camera_pose[10] == 9 && fabsf(Of(room)->pose[14] - 500) < 0.01f && fabsf(Of(room)->pose[13]) < 0.01f && Of(bridge)->pose[14] == 21 && fabsf(Of(table)->pose[14] - table_up) < 0.01f);
+        /* the game cuts straight to the map and back: still a glide from the player's place, and all of it back */
+        menu.presenter = 15; Render(0, 15, 25, 0); Run(0.02f); last = 22.24f; step_z = 0;
+        for (int i = 0; i < 40; i++) { Render(0, 15, 25, 0); step_z = fmaxf(step_z, fabsf(camera_pose[11] - last)); last = camera_pose[11]; Run(0.02f); }
+        CHECK(step_z < 0.6f && last == 25 && Of(bridge)->pose[14] < -1000);
+        menu.presenter = 0;
+        for (int i = 0; i < 60; i++) { Run(0.02f); Render(0, 9, 502, 1); }
+        CHECK(camera_pose[11] == 502 && fabsf(Of(room)->pose[14] - 500) < 0.01f && Of(bridge)->pose[14] == 21);
+        uint32_t gone[3] = {bridge, planet, camera}; Destroy(worlds[world_now], gone, 3); camera = 0;
+    }
 
     /* standing on places: a moved station's does nothing, one left below opens its menu, once for each visit */
     Stand(0, 10.8f, 0); CHECK(opened == 0);

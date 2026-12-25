@@ -117,6 +117,7 @@ static void Drop(void) /* the ship's world went, with all that was put in it */
 {
     RoomForget();
     StationsForget();
+    ViewForget();
     PadsReset();
     g_flown = -1;
     g_has_home = 0;
@@ -134,6 +135,7 @@ static void ShipTick(HfMod* mod, float dt)
     if (!g_has_home) { g_has_home = 1; memcpy(g_home, at, sizeof g_home); }
     if (g_phase != BELOW && g_phase != STUCK && RoomGone(mod)) { hf->log(mod, "the ship is gone from the world"); Drop(); return; }
     int want = Wanted(mod);
+    if (g_phase != ABOARD) ViewEnd(mod);
     switch (g_phase)
     {
     case STUCK:
@@ -174,6 +176,7 @@ static void ShipTick(HfMod* mod, float dt)
     }
     case ABOARD:
         RoomTick(mod, dt);
+        if (!g_visit_pods) ViewTick(mod, g_ships[g_flown], dt);
         if (want != g_flown) { Next(GOING_DOWN); break; }
         if (g_boarded != g_body) /* the game gave the player a new body, down on its own bridge */
         {
@@ -184,6 +187,7 @@ static void ShipTick(HfMod* mod, float dt)
         if (!g_visit_pods && PadsTick(mod, g_ships[g_flown], at, dt) == PAD_HELLPOD)
         {
             /* the hellpods are below: the player goes down to them, and the menu has the way back up */
+            ViewEnd(mod);
             g_visit_pods = 1;
             Say(mod, "You are below, at the hellpods. %s is above you.", g_ships[g_flown]->name);
             Teleport(mod, g_body, g_home);

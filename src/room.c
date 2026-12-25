@@ -97,6 +97,22 @@ void RoomRemove(HfMod* mod)
     RoomForget();
 }
 
+void RoomShift(HfMod* mod, const float by[3])
+{
+    HfFn_UnitFromHandle object = hf_fn_UnitFromHandle(mod);
+    HfFn_UnitLocalPosition local = hf_fn_UnitLocalPosition(mod);
+    HfFn_UnitSetLocalPosition set = hf_fn_UnitSetLocalPosition(mod);
+    if (R.state != ROOM_UP || object == NULL || local == NULL || set == NULL) return;
+    for (int i = 0; i < R.units_n; i++) /* the rooms, then the solid boxes, then the rest */
+    {
+        if (i >= R.ship->looks_n && i < R.ship->looks_n + R.ship->solids_n) continue;
+        const float* at = object(R.units[i]) != NULL ? local(R.units[i], 0) : NULL;
+        if (at == NULL) continue;
+        const float to[3] = {at[0] + by[0], at[1] + by[1], at[2] + by[2]};
+        set(R.units[i], 0, to);
+    }
+}
+
 int RoomGone(HfMod* mod)
 {
     Engine e;
@@ -295,6 +311,7 @@ RoomState RoomTick(HfMod* mod, float dt)
         }
         return R.state;
     }
+    if (ViewActive()) return R.state; /* nothing is added while the ship is not in its place */
     Props(mod, &e, dt);
     if (R.clock > 5.0f) Survey(mod);
     return R.state;

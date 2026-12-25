@@ -8,7 +8,7 @@
 #include <string.h>
 #include "hellforge_mod.h"
 
-#define YARD_BUILD 3
+#define YARD_BUILD 5
 #define YARD_ID "tg.shipyard"
 #define MAX_SHIPS 32
 #define MAX_LOOKS 96
@@ -106,6 +106,7 @@ void RoomBegin(HfMod* mod, const Ship* ship);
 RoomState RoomTick(HfMod* mod, float dt);
 void RoomRemove(HfMod* mod);   /* takes the units away */
 void RoomForget(void);         /* the ship's world is gone, and the units with it */
+void RoomShift(HfMod* mod, const float by[3]); /* all that is seen of it, not what stops the player */
 int RoomGone(HfMod* mod);      /* the world was changed under it */
 
 /* stations.c */
@@ -113,11 +114,19 @@ void StationsForget(void);
 void StationsSpawned(const HfSpawnEvent* e);
 void StationsMove(HfMod* mod, const Ship* ship);
 void StationsBack(HfMod* mod);
+int StationsTableWay(const Ship* ship, float way[3]); /* from the war table's place on the ship to the game's own; 0: it has none */
+void StationsTable(HfMod* mod, int home);  /* the war table that was moved, to its first place or back to the ship */
 int StationMoved(Station s);
 int HellpodsMoved(void);
 void PadsReset(void);
 typedef enum PadHit { PAD_NONE, PAD_HELLPOD } PadHit;
 PadHit PadsTick(HfMod* mod, const Ship* ship, const float at[3], float dt);
+
+/* view.c: the galactic map */
+void ViewTick(HfMod* mod, const Ship* ship, float dt);
+void ViewEnd(HfMod* mod);
+int ViewActive(void);
+void ViewForget(void);       /* the world is gone */
 
 /* orbitals.c */
 void OrbitalsAdd(const HfApi* hf, HfMod* mod);

@@ -32,7 +32,7 @@ static const Part kParts[] = {
 typedef struct Seen { uint64_t resource; uint32_t entity; } Seen;
 static Seen g_seen[64];
 static int g_seen_n;
-typedef struct Moved { uint32_t entity; uint64_t resource; float from[3]; } Moved;
+typedef struct Moved { uint32_t entity; uint64_t resource; float from[3], to[3]; } Moved;
 static Moved g_moved[PARTS_N + MAX_PODS];
 static int g_moved_n, g_pods_moved, g_station_moved[ST_COUNT];
 
@@ -95,7 +95,7 @@ static int Move(HfMod* mod, const Ship* s, uint64_t resource, int which, const f
     float to[3] = {s->origin[0] + spot[0] + (x == BIG ? 0.0f : from[0] - x), s->origin[1] + spot[1] + (y == BIG ? 0.0f : from[1] - y), s->origin[2] + spot[2] + from[2] - SHIP_FLOOR};
     if (!Put(mod, entity, unit, to)) { hf->log(mod, "station: the %s stayed where it was", name); return 0; }
     Moved* m = &g_moved[g_moved_n++];
-    *m = (Moved){entity, resource, {from[0], from[1], from[2]}};
+    *m = (Moved){entity, resource, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}};
     hf->log(mod, "station: the %s went from %.1f %.1f %.1f to %.1f %.1f %.1f", name, (double)from[0], (double)from[1], (double)from[2], (double)to[0], (double)to[1], (double)to[2]);
     return 1;
 }
@@ -132,6 +132,30 @@ void StationsBack(HfMod* mod)
     if (g_moved_n > 0) HF_API(mod)->log(mod, "stations: %d of %d put back", n, g_moved_n);
     g_moved_n = g_pods_moved = 0;
     memset(g_station_moved, 0, sizeof g_station_moved);
+}
+
+int StationsTableWay(const Ship* s, float way[3])
+{
+    for (int i = 0; i < s->spots_n; i++)
+    {
+        const float* at = s->spots[i].at;
+        if (s->spots[i].station != ST_WAR_TABLE) continue;
+        way[0] = kParts[0].x - s->origin[0] - at[0];
+        way[1] = kParts[0].y - s->origin[1] - at[1];
+        way[2] = SHIP_FLOOR - s->origin[2] - at[2];
+        return 1;
+    }
+    return 0;
+}
+
+void StationsTable(HfMod* mod, int home)
+{
+    for (int i = 0; i < g_moved_n; i++)
+    {
+        const Moved* m = &g_moved[i];
+        uint32_t unit = m->resource == kParts[0].resource ? UnitOf(mod, m->entity, m->resource) : 0;
+        if (unit != 0) Put(mod, m->entity, unit, home ? m->from : m->to);
+    }
 }
 
 int StationMoved(Station s) { return g_station_moved[s]; }
