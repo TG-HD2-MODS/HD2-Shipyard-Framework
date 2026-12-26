@@ -8,7 +8,7 @@
 #include <string.h>
 #include "hellforge_mod.h"
 
-#define YARD_BUILD 6
+#define YARD_BUILD 7
 #define YARD_ID "tg.shipyard"
 #define MAX_SHIPS 32
 #define MAX_LOOKS 96
@@ -122,6 +122,11 @@ int HellpodsMoved(void);
 void PadsReset(void);
 typedef enum PadHit { PAD_NONE, PAD_HELLPOD } PadHit;
 PadHit PadsTick(HfMod* mod, const Ship* ship, const float at[3], float dt);
+
+/* room.c: copies n floats of a unit's place. 0: it has none. Some of the game's units have no scene graph, and for those the engine's
+ * own calls give an address near zero, not zero: only a unit with nodes may be asked, and what it gives is read with care. */
+int HasPlace(HfMod* mod, uint32_t unit);
+int Floats(HfMod* mod, const float* from, float* to, int n);
 
 /* view.c: the galactic map */
 void ViewTick(HfMod* mod, const Ship* ship, float dt);

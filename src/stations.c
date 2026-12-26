@@ -68,10 +68,7 @@ static int Where(HfMod* mod, uint32_t entity, uint32_t unit, float at[3])
     HfFn_UnitFromHandle object = hf_fn_UnitFromHandle(mod);
     HfFn_UnitNodeWorldPosition where = hf_fn_UnitNodeWorldPosition(mod);
     if (EntityAt(mod, entity, at)) return 1;
-    const float* p = object != NULL && where != NULL && object(unit) != NULL ? where(unit, 0) : NULL;
-    if (p == NULL) return 0;
-    memcpy(at, p, 3 * sizeof(float));
-    return 1;
+    return object != NULL && where != NULL && object(unit) != NULL && HasPlace(mod, unit) && Floats(mod, where(unit, 0), at, 3);
 }
 
 /* What moves by itself goes by the game's teleport, and only on the machine it belongs to; the rest is a unit to be put elsewhere. */
@@ -80,7 +77,7 @@ static int Put(HfMod* mod, uint32_t entity, uint32_t unit, const float to[3])
     float at[3];
     HfFn_UnitSetLocalPosition set = hf_fn_UnitSetLocalPosition(mod);
     if (EntityAt(mod, entity, at)) return HF_API(mod)->is_authority(mod, entity) == 1 && Teleport(mod, entity, to);
-    if (set == NULL) return 0;
+    if (set == NULL || !HasPlace(mod, unit)) return 0;
     set(unit, 0, to);
     return 1;
 }

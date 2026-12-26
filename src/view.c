@@ -104,8 +104,8 @@ static uint32_t FindCamera(uintptr_t world, const float seen[3])
         uintptr_t unit = 0;
         uint32_t handle = 0;
         if (hf->read(units + i * 8u, &unit, 8) != 0 || unit == 0 || hf->read(unit + 8, &handle, 4) != 0 || handle == 0 || cameras(handle) == 0) continue;
-        const float* p = pose(handle, 0);
-        if (p == NULL || !(Far(p + 9, seen) < most)) continue;
+        float p[POSE];
+        if (!HasPlace(g_mod, handle) || !Floats(g_mod, pose(handle, 0), p, POSE) || !(Far(p + 9, seen) < most)) continue;
         most = Far(p + 9, seen);
         best = handle;
     }
@@ -150,10 +150,8 @@ static void Camera(void)
         if (V.camera == 0) { V.look_again = V.active ? 0 : 20; return; }
     }
     void* unit = object(V.camera);
-    const float* p = unit != NULL ? pose(V.camera, 0) : NULL;
-    if (p == NULL) { V.camera = 0; V.known = 0; return; }
-    memcpy(V.game, p, sizeof V.game);
-    memcpy(V.left, p + 9, sizeof V.left);
+    if (unit == NULL || !HasPlace(g_mod, V.camera) || !Floats(g_mod, pose(V.camera, 0), V.game, POSE)) { V.camera = 0; V.known = 0; return; }
+    memcpy(V.left, V.game + 9, sizeof V.left);
     V.known = 1;
     if (!V.active) return;
     Lead(V.game, out);
@@ -198,8 +196,8 @@ static void Sink(HfMod* mod, float highest)
         uintptr_t unit = 0;
         uint32_t handle = 0;
         if (hf->read(units + i * 8u, &unit, 8) != 0 || unit == 0 || hf->read(unit + 8, &handle, 4) != 0 || handle == 0 || !IsOldShip(name(handle))) continue;
-        const float *at = where(handle, 0), *own = local(handle, 0);
-        if (at == NULL || own == NULL || at[2] > highest) continue;
+        float at[3], own[3];
+        if (!HasPlace(mod, handle) || !Floats(mod, where(handle, 0), at, 3) || !Floats(mod, local(handle, 0), own, 3) || at[2] > highest) continue;
         g_sunk[g_sunk_n].unit = handle;
         memcpy(g_sunk[g_sunk_n++].at, own, sizeof g_sunk[0].at);
     }

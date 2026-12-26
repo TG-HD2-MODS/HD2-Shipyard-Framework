@@ -45,7 +45,9 @@ static uintptr_t ShotRow(uint32_t i) { return (uintptr_t)&shot[i - 400]; }
 static uint8_t* game;
 static uintptr_t Base(const char* m, size_t* n) { return (uintptr_t)game; }
 static int Matches(uintptr_t a, const char* p) { CHECK(a == (uintptr_t)game + 0x5A2BB0 || a == (uintptr_t)game + 0x689BC0); return 1; }
-static int Read(uintptr_t a, void* b, size_t n) { memcpy(b, (void*)a, n); return 0; }
+/* a unit without a scene graph, as the game has some: the engine gives an address near zero for its place */
+static uint32_t placeless;
+static int Read(uintptr_t a, void* b, size_t n) { if (a < 0x10000) return 1; memcpy(b, (void*)a, n); return 0; }
 static int package_state = HF_PACKAGE_RESIDENT, loads;
 #define PELICANS 0x131FE264B7380717ull /* the game's, not in HellForge's catalogue */
 static int Load(HfMod* m, uint64_t p) { loads++; return p == PELICANS ? 0 : package_state; }
@@ -84,9 +86,10 @@ static void* World(void)
 }
 /* the camera: its unit's local pose, and the frame that is rendered with it */
 static uint32_t camera; static float camera_pose[16];
-static uint32_t Cameras(uint32_t h) { return h == camera; }
-static const float* LocalAt(uint32_t h, int32_t n) { return Of(h) ? Of(h)->pose + 12 : NULL; }
-static const float* LocalPose(uint32_t h, int32_t n) { static float none[16]; return h == camera ? camera_pose : none; }
+static uint32_t Cameras(uint32_t h) { return h == camera || h == placeless; }
+static uint32_t Nodes(uint32_t h) { return h == placeless ? 0 : 1; }
+static const float* LocalAt(uint32_t h, int32_t n) { return h == placeless ? (const float*)0x24 : Of(h) ? Of(h)->pose + 12 : NULL; }
+static const float* LocalPose(uint32_t h, int32_t n) { static float none[16]; if (h == placeless) return (const float*)(uintptr_t)8; return h == camera ? camera_pose : none; }
 static void SetLocalPose(uint32_t h, int32_t n, const float* p) { CHECK(h == camera); memcpy(camera_pose, p, 64); }
 static int updated; static void Update(void* w, void* u) { CHECK(u == Of(camera)); updated++; }
 static uint64_t (*step)(void*); static uint64_t EngineStep(void* app) { return 77; }
@@ -102,8 +105,8 @@ static uint8_t Alive(uint32_t h) { return Of(h) != NULL; }
 static uint64_t NameOf(uint32_t h) { return Of(h)->resource; }
 static void* unit_list[8001]; static uint8_t unit_ages[8001]; static HfUnitRegistry registry = {.objects = unit_list, .count = 8001, .generations = unit_ages};
 static int Standing(uint64_t r) { int n = 0; for (uint32_t i = 0; i < n_objects; i++) n += objects[i].alive && objects[i].resource == r; return n; }
-static const float* NodeAt(uint32_t h, int32_t n) { return Of(h) ? Of(h)->pose + 12 : NULL; }
-static void SetAt(uint32_t h, int32_t n, const float* p) { CHECK(Of(h) != NULL); if (Of(h)) memcpy(Of(h)->pose + 12, p, 12); }
+static const float* NodeAt(uint32_t h, int32_t n) { if (h == placeless) return (const float*)0x30; return Of(h) ? Of(h)->pose + 12 : NULL; }
+static void SetAt(uint32_t h, int32_t n, const float* p) { CHECK(h != placeless); CHECK(Of(h) != NULL); if (Of(h)) memcpy(Of(h)->pose + 12, p, 12); }
 static void Destroy(void* w, const uint32_t* u, uint32_t n) { for (uint32_t i = 0; i < n; i++) { CHECK(Of(u[i]) != NULL); if (Of(u[i])) { Of(u[i])->alive = 0; alive--; } } }
 
 /* ---- entities: those with a motion record, and stations that are only units */
@@ -125,7 +128,7 @@ static HfProgression* progress;
 static uintptr_t Function(HfMod* m, const char* n)
 {
     static const struct { const char* name; void* fn; } all[] = {{"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit},
-        {"UnitNodeWorldPosition", (void*)NodeAt}, {"WorldQueueUnitsDestroy", (void*)Destroy}, {"UnitSetLocalPosition", (void*)SetAt}, {"EntityDescriptor", (void*)EntDesc}, {"OpenMenuPresenter", (void*)OpenPresenter}, {"UnitLocalPosition", (void*)LocalAt}, {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPose", (void*)SetLocalPose}, {"UpdateUnit", (void*)Update}, {"UnitNumCameras", (void*)Cameras}, {"RequestPackages", (void*)AskPackage}, {"UnitAlive", (void*)Alive}, {"UnitResourceName", (void*)NameOf}};
+        {"UnitNodeWorldPosition", (void*)NodeAt}, {"WorldQueueUnitsDestroy", (void*)Destroy}, {"UnitSetLocalPosition", (void*)SetAt}, {"EntityDescriptor", (void*)EntDesc}, {"OpenMenuPresenter", (void*)OpenPresenter}, {"UnitLocalPosition", (void*)LocalAt}, {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPose", (void*)SetLocalPose}, {"UpdateUnit", (void*)Update}, {"UnitNumCameras", (void*)Cameras}, {"UnitNumSceneGraphItems", (void*)Nodes}, {"RequestPackages", (void*)AskPackage}, {"UnitAlive", (void*)Alive}, {"UnitResourceName", (void*)NameOf}};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (!strcmp(all[i].name, n)) return (uintptr_t)all[i].fn;
     CHECK(!"a known function"); return 0;
 }
@@ -272,6 +275,7 @@ static void Arrive(void)
     for (uint32_t i = 0; i < 3; i++) SpawnEntity(31 + i, 0x4821CF7AAFEA1419ull, (float)i, 23, 19, 0);
     State(HF_STATE_SHIP);
     SpawnEntity(10, HELLDIVER, 1, 2, 20.24f, 1);
+    { float none[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; placeless = Make(0xCE2566805C9E893Aull, none); }
     ship_units = alive;
 }
 static float* Me(void) { return PosOf(10); }

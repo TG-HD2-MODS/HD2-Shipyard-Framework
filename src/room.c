@@ -60,8 +60,9 @@ static int Spawn(HfMod* mod, const Engine* e, const char* name, const float pose
     uint32_t handle = unit != NULL ? *(const uint32_t*)(unit + 8) : 0;
     if (handle == 0 || e->unit(handle) == NULL) return 0;
     R.units[R.units_n++] = handle;
-    const float* at = e->where(handle, 0);
-    for (int k = 0; k < 3; k++) if (at == NULL || !(fabsf(at[k] - pose[12 + k]) < 0.05f)) return 0;
+    float at[3];
+    if (!HasPlace(mod, handle) || !Floats(mod, e->where(handle, 0), at, 3)) return 0;
+    for (int k = 0; k < 3; k++) if (!(fabsf(at[k] - pose[12 + k]) < 0.05f)) return 0;
     return 1;
 }
 
@@ -106,8 +107,8 @@ void RoomShift(HfMod* mod, const float by[3])
     for (int i = 0; i < R.units_n; i++) /* the rooms, then the solid boxes, then the rest */
     {
         if (i >= R.ship->looks_n && i < R.ship->looks_n + R.ship->solids_n) continue;
-        const float* at = object(R.units[i]) != NULL ? local(R.units[i], 0) : NULL;
-        if (at == NULL) continue;
+        float at[3];
+        if (object(R.units[i]) == NULL || !HasPlace(mod, R.units[i]) || !Floats(mod, local(R.units[i], 0), at, 3)) continue;
         const float to[3] = {at[0] + by[0], at[1] + by[1], at[2] + by[2]};
         set(R.units[i], 0, to);
     }
@@ -218,6 +219,16 @@ static void Props(HfMod* mod, const Engine* e, float dt)
     }
 }
 
+int HasPlace(HfMod* mod, uint32_t unit)
+{
+    HfFn_UnitNumSceneGraphItems nodes = hf_fn_UnitNumSceneGraphItems(mod);
+    return nodes != NULL && nodes(unit) > 0;
+}
+int Floats(HfMod* mod, const float* from, float* to, int n)
+{
+    return from != NULL && HF_API(mod)->read((uintptr_t)from, to, (size_t)n * sizeof *to) == 0;
+}
+
 /* Once a session, aboard: which units the world has, into the log, with how many of each and where the first is. The game's own ship
  * is among them, which is how its hull is found. */
 static void Survey(HfMod* mod)
@@ -243,11 +254,11 @@ static void Survey(HfMod* mod)
         uint32_t handle = (uint32_t)generation << 22 | i;
         if (handle == 0 || !(lives(handle) & 0xFF)) continue;
         uint64_t name = name_of(handle);
-        const float* at = where(handle, 0);
+        float at[3];
         int k = 0;
         units++;
         while (k < kinds_n && kinds[k].name != name) k++;
-        if (k == KINDS || at == NULL) continue;
+        if (k == KINDS || !HasPlace(mod, handle) || !Floats(mod, where(handle, 0), at, 3)) continue;
         if (k == kinds_n) { kinds[k].name = name; kinds[k].n = 0; memcpy(kinds[k].at, at, sizeof kinds[k].at); kinds_n++; }
         kinds[k].n++;
     }
