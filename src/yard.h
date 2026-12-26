@@ -8,7 +8,7 @@
 #include <string.h>
 #include "hellforge_mod.h"
 
-#define YARD_BUILD 7
+#define YARD_BUILD 8
 #define YARD_ID "tg.shipyard"
 #define MAX_SHIPS 32
 #define MAX_LOOKS 96
@@ -53,6 +53,7 @@ typedef struct Ship
     char mod[NAME_SIZE], folder[1024];
     char name[64], about[256], package[NAME_SIZE], outside[NAME_SIZE];
     float origin[3], spawn[3];
+    float table_scale, table_top; /* how much larger than the game's the ship's own war table is, 0: it has none and the game's is used; its top over the floor */
     Look looks[MAX_LOOKS], glows[MAX_GLOWS]; /* a glow may fail to come up, a look may not */
     Solid solids[MAX_SOLIDS];
     float lamps[MAX_LAMPS][3], pods[MAX_PODS][3];
@@ -107,7 +108,11 @@ void RoomBegin(HfMod* mod, const Ship* ship);
 RoomState RoomTick(HfMod* mod, float dt);
 void RoomRemove(HfMod* mod);   /* takes the units away */
 void RoomForget(void);         /* the ship's world is gone, and the units with it */
-void RoomShift(HfMod* mod, const float by[3]); /* all that is seen of it, not what stops the player */
+/* A way for places: `from` comes to `to`, and all around it `by` times as large. */
+typedef struct Way { float from[3], to[3], by; } Way;
+void Along(const Way* way, const float at[3], float out[3]);
+void RoomShift(HfMod* mod, const Way* way); /* all that is seen of it, not what stops the player; NULL: back where it was */
+void RoomSurvey(HfMod* mod, const char* tag, const float middle[3], float reach); /* what stands there, for the log */
 int RoomGone(HfMod* mod);      /* the world was changed under it */
 
 /* stations.c */
@@ -115,8 +120,9 @@ void StationsForget(void);
 void StationsSpawned(const HfSpawnEvent* e);
 void StationsMove(HfMod* mod, const Ship* ship);
 void StationsBack(HfMod* mod);
-int StationsTableWay(const Ship* ship, float way[3]); /* from the war table's place on the ship to the game's own; 0: it has none */
-void StationsTable(HfMod* mod, int home);  /* the war table that was moved, to its first place or back to the ship */
+int StationsTableWay(const Ship* ship, Way* way); /* from the war table on the ship to the game's own; 0: it has none */
+void StationsTable(HfMod* mod, const Ship* ship, int home); /* the war table that was moved, to its first place or back to the ship */
+void StationsReach(HfMod* mod, const Ship* ship, const float at[3]); /* the prompt of a large war table comes to the side the player is on */
 int StationMoved(Station s);
 int HellpodsMoved(void);
 void PadsReset(void);

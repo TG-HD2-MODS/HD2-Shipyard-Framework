@@ -1,6 +1,6 @@
 # Shipyard
 
-Pre-Release Build 7
+Pre-Release Build 8
 
 Swaps the inside of your Super Destroyer for a whole other ship, chosen and bought from a menu made to look like the game's own Ship Management. Each ship is a mod of its own that you add beside this one.
 
@@ -28,7 +28,7 @@ The game remembers your choice and brings you aboard after each mission.
 
 ## The OPTIONS tab
 
-- **Terminals and crew.** Moved aboard, the war table, the armory and the officers come with you. Left below, stand still on their marked places to open the same menus.
+- **Terminals and crew.** Moved aboard, the war table, the armory and the officers come with you. A ship can have a larger war table of its own, with the planet's hologram and the galactic map over it. Left below, stand still on their marked places to open the same menus.
 - **Hellpods.** Left below, stand on a hellpod's place to go down to the bridge and launch as usual. Open the menu and click GO BACK UP to return. Moved aboard, the pods themselves stand in the ship.
 - **Lamps.** Turns the ship's lamps on or off.
 

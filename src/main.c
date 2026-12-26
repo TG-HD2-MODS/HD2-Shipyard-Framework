@@ -5,7 +5,11 @@
 
 #define SETTLE 3.0f      /* seconds on the ship before anything is done */
 #define CHECK 1.5f       /* seconds until a teleport must have worked */
-#define TRIES 5
+#define TRIES 5          /* at a time */
+#define ROUNDS 3         /* of that many, WAIT seconds apart, before a ship is given up */
+#define WAIT 2.0f
+#define SHUT 0.5f        /* seconds a menu must be closed before the player is moved: the game does not do it before */
+#define LEVEL 5.0f       /* metres up or down: that is on the ship's floor, wherever the player has walked to by now */
 #define FALLEN 60.0f     /* metres under the ship's lowest solid */
 #define LOGIN_MOST 20.0f /* seconds to wait for what the player owns */
 #define SHARE_SHIP 1u
@@ -16,7 +20,7 @@ int g_ship_count, g_want = -1;
 typedef enum Phase { BELOW, BUILDING, GOING_UP, ABOARD, GOING_DOWN, STUCK } Phase; /* STUCK: this visit it did not work */
 static Phase g_phase;
 static int g_flown = -1; /* the ship that is up */
-static int g_tries, g_shared, g_visit_pods;
+static int g_tries, g_round, g_shared, g_visit_pods;
 static float g_clock, g_on_ship, g_home[3], g_low;
 static int g_has_home;
 static uint32_t g_boarded; /* the body that was brought aboard */
@@ -58,7 +62,7 @@ void ShipBackUp(void)
     g_visit_pods = 0;
     g_phase = GOING_UP;
     g_clock = 0.0f;
-    g_tries = 0;
+    g_tries = g_round = 0;
 }
 
 /* The ship this machine is to show: the player's own choice, or the host's. -1: none. */
@@ -101,17 +105,21 @@ static int Wanted(HfMod* mod)
 static void SpawnPoint(const Ship* s, float to[3]) { for (int k = 0; k < 3; k++) to[k] = s->origin[k] + s->spawn[k] + (k == 2 ? 0.3f : 0.0f); }
 static float Apart(const float a[3], const float b[3]) { return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
 
+static float g_left[3]; /* where the player was before the first try */
+
 /* One teleport and its checks. 1: there, 0: not yet, -1: given up. */
 static int Go(HfMod* mod, const float to[3], const float at[3])
 {
     if (g_clock < CHECK && g_tries > 0) return 0;
-    if (g_tries > 0 && Apart(at, to) < 3.0f) return 1;
+    if (g_tries > 0 && (Apart(at, to) < 3.0f || (Apart(at, g_left) > 30.0f && fabsf(at[2] - to[2]) < LEVEL && Apart(at, to) < 60.0f))) return 1;
+    if (g_tries == 0) memcpy(g_left, at, sizeof g_left);
+    if (g_tries > 0) HF_API(mod)->log(mod, "move %d of %d did not work: the Helldiver is at %.1f %.1f %.1f, not at %.1f %.1f %.1f", g_tries, TRIES, (double)at[0], (double)at[1], (double)at[2], (double)to[0], (double)to[1], (double)to[2]);
     if (g_tries++ >= TRIES) return -1;
     g_clock = 0.0f;
     return Teleport(mod, g_body, to) ? 0 : -1;
 }
 static int Busy(HfMod* mod) { return MenuOpen(mod) || PickerOpen(); } /* the player is at a menu: not moved now */
-static void Next(Phase p) { g_phase = p; g_clock = 0.0f; g_tries = 0; }
+static void Next(Phase p) { g_phase = p; g_clock = SHUT; g_tries = 0; g_round = 0; }
 
 static void Drop(void) /* the ship's world went, with all that was put in it */
 {
@@ -123,6 +131,21 @@ static void Drop(void) /* the ship's world went, with all that was put in it */
     g_has_home = 0;
     g_visit_pods = 0;
     Next(BELOW);
+}
+
+/* How the frame rate is aboard and where, for the log: from the updates, of which there is one a frame. */
+static void FrameRate(HfMod* mod, const Ship* s, const float at[3], float dt)
+{
+    static float time, longest;
+    static int frames;
+    if (dt > 1.0f) return; /* not a frame: the game was held up */
+    time += dt;
+    frames++;
+    longest = fmaxf(longest, dt);
+    if (time < 15.0f) return;
+    HF_API(mod)->log(mod, "frame rate: %.0f a second, the longest frame %.0f ms; now at %.0f %.0f %.0f on the ship", (double)((float)frames / time), (double)(longest * 1000.0f), (double)(at[0] - s->origin[0]), (double)(at[1] - s->origin[1]), (double)(at[2] - s->origin[2]));
+    time = longest = 0.0f;
+    frames = 0;
 }
 
 static void ShipTick(HfMod* mod, float dt)
@@ -160,9 +183,12 @@ static void ShipTick(HfMod* mod, float dt)
     case GOING_UP:
     {
         SpawnPoint(g_ships[g_flown], to);
-        if (g_tries == 0 && Busy(mod)) { if (!g_told) { g_told = 1; Say(mod, "%s is ready. Close this terminal to go aboard.", g_ships[g_flown]->name); } break; }
+        if (g_tries == 0 && Busy(mod)) { g_clock = 0.0f; if (!g_told) { g_told = 1; Say(mod, "%s is ready. Close this terminal to go aboard.", g_ships[g_flown]->name); } break; }
         g_told = 0;
+        if (Busy(mod)) { g_clock = 0.0f; break; }
+        if (g_tries == 0 && g_clock < SHUT) break;
         int r = Go(mod, to, at);
+        if (r < 0 && ++g_round < ROUNDS) { g_tries = 0; g_clock = SHUT - WAIT; break; }
         if (r > 0) { Say(mod, "You are aboard %s.", g_ships[g_flown]->name); PadsReset(); g_boarded = g_body; Next(ABOARD); }
         else if (r < 0)
         {
@@ -177,6 +203,8 @@ static void ShipTick(HfMod* mod, float dt)
     case ABOARD:
         RoomTick(mod, dt);
         if (!g_visit_pods) ViewTick(mod, g_ships[g_flown], dt);
+        if (!g_visit_pods && !ViewActive() && !MenuOpen(mod)) StationsReach(mod, g_ships[g_flown], at);
+        FrameRate(mod, g_ships[g_flown], at, dt);
         if (want != g_flown) { Next(GOING_DOWN); break; }
         if (g_boarded != g_body) /* the game gave the player a new body, down on its own bridge */
         {
@@ -195,7 +223,8 @@ static void ShipTick(HfMod* mod, float dt)
         break;
     case GOING_DOWN:
     {
-        if (g_tries == 0 && Busy(mod)) break;
+        if (!g_visit_pods && Busy(mod)) { g_clock = 0.0f; break; }
+        if (!g_visit_pods && g_tries == 0 && g_clock < SHUT) break;
         int r = g_visit_pods ? 1 : Go(mod, g_home, at);
         if (r > 0)
         {

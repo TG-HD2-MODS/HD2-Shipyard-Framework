@@ -46,6 +46,7 @@ One thing on each line. `#` starts a comment. Metres, Z up, +Y to the bow. If a 
 | `solid x y z hx hy hz [yaw pitch]` | a solid box: its middle, half its sizes, its turn. A tilted one is a ramp |
 | `lamp x y z` | a lamp |
 | `station <kind> x y z` | `war_table`, `armory`, `ship_management`, `control_center`, `arcade`, `deck_officer`, `service_tech`, `helm_1`, `helm_2`, `loadout` |
+| `table <times> <top>` | the ship has a war table of its own at the `war_table` station: how many times as large as the game's (1 to 6) and how high its top is, in metres. The game's table is hidden inside it, the planet's hologram and the galactic map are shown over it at that size, and it can be used from every side. Model the table with nothing over it, about 1.5 m times that number from its middle to its rim |
 | `hellpod x y z` | up to 8 |
 | `prop <unit> <package> <mod or -> x y z yaw scale` | an aircraft or other extra. It is left out when its mod is not installed. The package is `-` for a unit the game has loaded aboard its own ship anyway. Several props for exactly the same place are tried in their order, until one is there |
 | `price <currency> <amount> [<strike>]` | what the ship costs, one line for each currency. Without any, the ship is free |

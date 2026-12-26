@@ -299,7 +299,7 @@ def art(folder, source):
 # ---- checks -------------------------------------------------------------------------------------------------------
 
 def read_ship(folder):
-    s = {"origin": [0, 0, 500], "looks": [], "glows": [], "solids": [], "lamps": [], "pods": [], "stations": {}, "prices": [], "sold": [], "orbitals": []}
+    s = {"origin": [0, 0, 500], "looks": [], "glows": [], "solids": [], "lamps": [], "pods": [], "stations": {}, "table": None, "prices": [], "sold": [], "orbitals": []}
     for line in (folder / "ship.txt").read_text().splitlines():
         w = line.split("#")[0].split()
         if not w:
@@ -313,6 +313,10 @@ def read_ship(folder):
             s["solids"].append({"center": v[:3], "half": v[3:6], "yaw": v[6], "pitch": v[7]})
         elif w[0] == "lamp":
             s["lamps"].append([float(v) for v in w[1:4]])
+        elif w[0] == "table":
+            if len(w) != 3 or not 1 <= float(w[1]) <= 6 or not 0.3 <= float(w[2]) <= 3:
+                raise Bad(f"not understood: {line}")
+            s["table"] = [float(v) for v in w[1:3]]
         elif w[0] == "hellpod":
             s["pods"].append([float(v) for v in w[1:4]])
         elif w[0] == "station":
@@ -420,7 +424,12 @@ def walk(ship):
             if (to, round(t, 1)) not in seen:
                 seen.add((to, round(t, 1)))
                 todo.append((to, t))
-    for what, p in list(ship["stations"].items()) + [(f"hellpod {i + 1}", p) for i, p in enumerate(ship["pods"])]:
+    if ship["table"] and "war_table" in ship["stations"]:  # the middle of a large war table is not to be stood on, but its rim is to be reached
+        x, y, z0 = ship["stations"]["war_table"]
+        rim = 1.9 * ship["table"][0]
+        if not any(math.hypot((a + 0.5) * CELL - x, (b + 0.5) * CELL - y) < rim and any(abs(z - z0) < 0.6 for z in zs) for (a, b), zs in reached.items()):
+            raise Bad("war_table cannot be reached on foot from the spawn")
+    for what, p in list((k, v) for k, v in ship["stations"].items() if k != "war_table" or not ship["table"]) + [(f"hellpod {i + 1}", p) for i, p in enumerate(ship["pods"])]:
         if not any(abs(z - p[2]) < 0.6 for z in reached.get(cell(p), ())):
             raise Bad(f"{what} cannot be reached on foot from the spawn")
     return len(reached) * CELL * CELL

@@ -55,7 +55,7 @@ static uint64_t package_map[32]; static HfPackageSystem package_system = {packag
 static void AskPackage(void* s, const uint64_t* p, uint32_t n) { CHECK(s == &package_system && n == 1 && *p == PELICANS); game_loads++; }
 
 /* ---- the world */
-typedef struct Object { uint32_t head[4]; uint64_t resource; int alive; float pose[16]; } Object;
+typedef struct Object { uint32_t head[4]; uint64_t resource; int alive; float pose[16]; float wide[3]; int hidden, linked; uint8_t light[0x70]; } Object;
 static Object objects[8000];
 static uint32_t n_objects;
 static uint8_t worlds[2][0x231000];
@@ -64,7 +64,7 @@ static int world_now, alive, refuse_after = -1;
 static uint64_t no_glow;
 static uint8_t Can(uint64_t t, uint64_t n) { return n != Hash("tg/none/none") && (no_glow == 0 || n != no_glow) && (n != 0xEF3A4136B21592CBull || game_loads > 0) && n != 0xDEC89A1588C9D726ull; }
 static Object* Of(uint32_t h) { return h >= 1 && h <= n_objects && objects[h - 1].alive ? &objects[h - 1] : NULL; }
-static uint32_t Make(uint64_t r, const float* p) { Object* o = &objects[n_objects++]; o->head[2] = n_objects; o->resource = r; o->alive = 1; memcpy(o->pose, p, 64); alive++; return n_objects; }
+static uint32_t Make(uint64_t r, const float* p) { Object* o = &objects[n_objects++]; o->head[2] = n_objects; o->resource = r; o->alive = 1; memcpy(o->pose, p, 64); o->wide[0] = o->wide[1] = o->wide[2] = 1; o->hidden = 0; { float l[3] = {80, 0, 12}; memcpy(o->light + 0x2C, l, 12); } alive++; return n_objects; }
 static int seen_solid, look_after_solid;
 static void* SpawnUnit(void* w, const uint64_t* r, const uint64_t* n, const float* p, uint32_t a, uint64_t b, uint8_t c, uint64_t d)
 {
@@ -91,7 +91,7 @@ static uint32_t Nodes(uint32_t h) { return h == placeless ? 0 : 1; }
 static const float* LocalAt(uint32_t h, int32_t n) { return h == placeless ? (const float*)0x24 : Of(h) ? Of(h)->pose + 12 : NULL; }
 static const float* LocalPose(uint32_t h, int32_t n) { static float none[16]; if (h == placeless) return (const float*)(uintptr_t)8; return h == camera ? camera_pose : none; }
 static void SetLocalPose(uint32_t h, int32_t n, const float* p) { CHECK(h == camera); memcpy(camera_pose, p, 64); }
-static int updated; static void Update(void* w, void* u) { CHECK(u == Of(camera)); updated++; }
+static int updated; static void Update(void* w, void* u) { if (u == Of(camera)) updated++; else CHECK(u != NULL); }
 static uint64_t (*step)(void*); static uint64_t EngineStep(void* app) { return 77; }
 static int HookAt(HfMod* m, uintptr_t t, void* d, void** o) { step = (uint64_t (*)(void*))d; *o = (void*)EngineStep; return 0; }
 static void Render(float x, float y, float z, int looks_up)
@@ -107,6 +107,16 @@ static void* unit_list[8001]; static uint8_t unit_ages[8001]; static HfUnitRegis
 static int Standing(uint64_t r) { int n = 0; for (uint32_t i = 0; i < n_objects; i++) n += objects[i].alive && objects[i].resource == r; return n; }
 static const float* NodeAt(uint32_t h, int32_t n) { if (h == placeless) return (const float*)0x30; return Of(h) ? Of(h)->pose + 12 : NULL; }
 static void SetAt(uint32_t h, int32_t n, const float* p) { CHECK(h != placeless); CHECK(Of(h) != NULL); if (Of(h)) memcpy(Of(h)->pose + 12, p, 12); }
+static const float* WideOf(uint32_t h, int32_t n) { return h == placeless ? (const float*)0x30 : Of(h) ? Of(h)->wide : NULL; }
+static void SetWide(uint32_t h, int32_t n, const float* p) { CHECK(h != placeless && Of(h) != NULL); if (Of(h)) memcpy(Of(h)->wide, p, 12); }
+static void Show(uint32_t h, uint8_t on, uint8_t x) { CHECK(Of(h) != NULL && x == 1); if (Of(h)) Of(h)->hidden = !on; }
+#define LAMP 0x51A3ull
+static uint32_t Meshes(uint32_t h) { CHECK(h != placeless); return Of(h) && Of(h)->resource != LAMP; }
+static uint32_t Lights(uint32_t h) { return Of(h) && Of(h)->resource == Hash("content/env_ship/shiplight"); }
+static void* LightOf(uint32_t h, uint32_t i) { return Of(h)->light; }
+static int synced; static void Sync(void* l) { synced++; }
+static uint64_t unit_table[0x100]; static HfEngineApi engine_api;
+static float LampOf(int i, int at) { for (uint32_t k = 0; k < n_objects; k++) if (objects[k].alive && Lights(k + 1) && i-- == 0) { float v; memcpy(&v, objects[k].light + at, 4); return v; } return -1; }
 static void Destroy(void* w, const uint32_t* u, uint32_t n) { for (uint32_t i = 0; i < n; i++) { CHECK(Of(u[i]) != NULL); if (Of(u[i])) { Of(u[i])->alive = 0; alive--; } } }
 
 /* ---- entities: those with a motion record, and stations that are only units */
@@ -128,16 +138,16 @@ static HfProgression* progress;
 static uintptr_t Function(HfMod* m, const char* n)
 {
     static const struct { const char* name; void* fn; } all[] = {{"MainWorld", (void*)World}, {"CanGetResource", (void*)Can}, {"WorldSpawnUnit", (void*)SpawnUnit}, {"UnitFromHandle", (void*)Unit},
-        {"UnitNodeWorldPosition", (void*)NodeAt}, {"WorldQueueUnitsDestroy", (void*)Destroy}, {"UnitSetLocalPosition", (void*)SetAt}, {"EntityDescriptor", (void*)EntDesc}, {"OpenMenuPresenter", (void*)OpenPresenter}, {"UnitLocalPosition", (void*)LocalAt}, {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPose", (void*)SetLocalPose}, {"UpdateUnit", (void*)Update}, {"UnitNumCameras", (void*)Cameras}, {"UnitNumSceneGraphItems", (void*)Nodes}, {"RequestPackages", (void*)AskPackage}, {"UnitAlive", (void*)Alive}, {"UnitResourceName", (void*)NameOf}};
+        {"UnitNodeWorldPosition", (void*)NodeAt}, {"WorldQueueUnitsDestroy", (void*)Destroy}, {"UnitSetLocalPosition", (void*)SetAt}, {"EntityDescriptor", (void*)EntDesc}, {"OpenMenuPresenter", (void*)OpenPresenter}, {"UnitLocalPosition", (void*)LocalAt}, {"UnitLocalPose", (void*)LocalPose}, {"UnitSetLocalPose", (void*)SetLocalPose}, {"UpdateUnit", (void*)Update}, {"UnitNumCameras", (void*)Cameras}, {"UnitNumSceneGraphItems", (void*)Nodes}, {"RequestPackages", (void*)AskPackage}, {"UnitAlive", (void*)Alive}, {"UnitResourceName", (void*)NameOf}, {"UnitLocalScale", (void*)WideOf}, {"UnitSetLocalScale", (void*)SetWide}, {"UnitSetUnitVisibility", (void*)Show}, {"UnitNumMeshes", (void*)Meshes}, {"UnitNumLights", (void*)Lights}, {"LightSync", (void*)Sync}};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (!strcmp(all[i].name, n)) return (uintptr_t)all[i].fn;
     CHECK(!"a known function"); return 0;
 }
 static uintptr_t Global(HfMod* m, const char* n)
 {
-    static void* cell[5];
-    cell[0] = &motion; cell[1] = &menu; cell[2] = progress; cell[3] = &package_system; cell[4] = &registry;
+    static void* cell[6];
+    cell[0] = &motion; cell[1] = &menu; cell[2] = progress; cell[3] = &package_system; cell[4] = &registry; cell[5] = &engine_api; engine_api.unit = unit_table; unit_table[0x590 / 8] = (uint64_t)(uintptr_t)LightOf;
     for (uint32_t i = 0; i < n_objects; i++) unit_list[i + 1] = &objects[i];
-    return !strcmp(n, "MotionManager") ? (uintptr_t)&cell[0] : !strcmp(n, "MenuStates") ? (uintptr_t)&cell[1] : !strcmp(n, "Progression") ? (uintptr_t)&cell[2] : !strcmp(n, "PackageSystem") ? (uintptr_t)&cell[3] : !strcmp(n, "UnitRegistry") ? (uintptr_t)&cell[4] : 0;
+    return !strcmp(n, "MotionManager") ? (uintptr_t)&cell[0] : !strcmp(n, "MenuStates") ? (uintptr_t)&cell[1] : !strcmp(n, "Progression") ? (uintptr_t)&cell[2] : !strcmp(n, "PackageSystem") ? (uintptr_t)&cell[3] : !strcmp(n, "UnitRegistry") ? (uintptr_t)&cell[4] : !strcmp(n, "EngineApi") ? (uintptr_t)&cell[5] : 0;
 }
 
 /* ---- the overlay: the screens, drawn into a list of commands that the clicks look their buttons up in. Written out as text when
@@ -396,7 +406,7 @@ int main(int argc, char** argv)
     /* the Pelican's package is asked of the game, and Eagle One is the first of its three that can be had */
     CHECK(game_loads == 1 && Standing(0xEF3A4136B21592CBull) == 1 && Standing(Hash("tg/buzzard_port/bomber")) == 1);
     CHECK(!Standing(0xDEC89A1588C9D726ull) && Standing(0x4E401CC877093220ull) == 1 && !Standing(0x2EA01CB1676ACA29ull));
-    CHECK(fabsf(Of(*(uint32_t*)(ent_desc[20] + 12))->pose[14] - 500) < 0.01f && fabsf(PosOf(22)[1] - 13.3f) < 0.01f && fabsf(PosOf(22)[2] - 499.8f) < 0.01f);
+    CHECK(fabsf(Of(*(uint32_t*)(ent_desc[20] + 12))->pose[14] - 501.16f) < 0.01f && fabsf(PosOf(22)[1] - 21) < 0.01f && fabsf(PosOf(22)[2] - 500.44f) < 0.01f);
     CHECK(StationMoved(ST_WAR_TABLE) && StationMoved(ST_ARMORY) && !StationMoved(ST_MANAGEMENT) && !HellpodsMoved());
 
     /* the galactic map: the rooms come down around the game's own table and the old bridge goes, and the camera glides instead of
@@ -404,15 +414,32 @@ int main(int argc, char** argv)
     {
         const float one[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         float shell[16], eye[16]; memcpy(shell, one, 64); shell[14] = 21; memcpy(eye, one, 64);
-        uint32_t bridge = Make(0xCE2566805C9E893Aull, shell), planet = Make(5, shell), table = *(uint32_t*)(ent_desc[20] + 12); camera = Make(6, eye);
+        const uint32_t body = *(uint32_t*)(ent_desc[21] + 12);
+        CHECK(fabsf(Of(*(uint32_t*)(ent_desc[20] + 12))->wide[0] - 2.4f) < 1e-4f && Of(body)->hidden);
+        /* the hologram over the old table: shown over the ship's, larger, and followed when the game moves it; the map's hundreds are not */
+        float globe_at[16], crew_at[16]; memcpy(globe_at, one, 64); globe_at[12] = 0.5f; globe_at[13] = 15.5f; globe_at[14] = 21.84f; memcpy(crew_at, one, 64); crew_at[12] = 4; crew_at[13] = -20; crew_at[14] = 16.5f;
+        uint32_t globe = Make(7, globe_at), first_star = 0, stars[60], crew = Make(8, crew_at), rover = Make(9, crew_at), mark = Make(LAMP, crew_at);
+        for (int i = 0; i < 60; i++) { stars[i] = Make(11, globe_at); if (i == 0) first_star = stars[i]; }
+        for (int i = 0; i < 60; i++) { Run(0.02f); Render(0, 8, 502, 1); }
+        CHECK(fabsf(Of(globe)->pose[12] - 1.2f) < 0.01f && fabsf(Of(globe)->pose[13] - 15) < 0.01f && fabsf(Of(globe)->pose[14] - 503.56f) < 0.01f && fabsf(Of(globe)->wide[1] - 2.4f) < 1e-4f);
+        CHECK(Of(first_star)->pose[14] == 21.84f && Of(first_star)->wide[0] == 1);
+        Of(globe)->pose[12] = 0; Of(globe)->pose[13] = 15.5f; Of(globe)->pose[14] = 22.84f; Render(0, 8, 502, 1);
+        CHECK(fabsf(Of(globe)->pose[14] - 505.96f) < 0.01f && fabsf(Of(globe)->wide[1] - 2.4f) < 1e-4f);
+        /* the prompt comes to the player's side of the large table, and stays inside it */
+        { float me[3]; memcpy(me, Me(), 12); Me()[0] = 3.7f; Me()[1] = 15; Run(0.05f); CHECK(fabsf(Of(body)->pose[12] - 1.5f) < 0.01f && fabsf(Of(body)->pose[13] - 15) < 0.01f); memcpy(Me(), me, 12); }
+        float over[16]; memcpy(over, shell, 64); over[13] = 15.5f;
+        uint32_t bridge = Make(0xCE2566805C9E893Aull, shell), planet = Make(5, over), table = *(uint32_t*)(ent_desc[20] + 12); camera = Make(6, eye);
         uint32_t room = 0, solid = 0;
         for (uint32_t i = 0; i < n_objects; i++) if (objects[i].alive) { if (objects[i].resource == Hash("tg/flagship/bridge")) room = i + 1; if (objects[i].resource == Hash("tg/shipyard/collider")) solid = i + 1; }
         float table_up = Of(table)->pose[14], solid_at = Of(solid)->pose[14], step_z = 0;
         for (int i = 0; i < 30; i++) { Render(0, 8, 502, 1); Run(0.02f); }
         CHECK(camera_pose[11] == 502 && updated == 0);
         menu.presenter = 15; Run(0.02f); Render(0, 8, 502, 1);
-        CHECK(fabsf(Of(room)->pose[14] - 20.24f) < 0.01f && fabsf(Of(room)->pose[13] - 4.7f) < 0.01f && Of(solid)->pose[14] == solid_at && Of(bridge)->pose[14] < -1000 && Of(planet)->pose[14] == 21);
-        CHECK(fabsf(Of(table)->pose[14] - 20.84f) < 1 && Of(table)->pose[14] < table_up - 400 && fabsf(camera_pose[11] - 22.24f) < 0.01f && fabsf(camera_pose[10] - 12.7f) < 0.01f);
+        CHECK(fabsf(Of(room)->pose[14] - 20.357f) < 0.01f && fabsf(Of(room)->pose[13] - 9.25f) < 0.01f && fabsf(Of(room)->wide[2] - 0.41667f) < 1e-3f && Of(solid)->wide[0] == 1 && Of(solid)->pose[14] == solid_at && Of(bridge)->pose[14] < -1000 && Of(planet)->pose[14] == 21);
+        CHECK(fabsf(Of(table)->pose[14] - 20.24f) < 0.01f && Of(table)->wide[0] == 1 && Of(table)->pose[14] < table_up - 400 && fabsf(camera_pose[11] - 21.19f) < 0.01f && fabsf(camera_pose[10] - 12.583f) < 0.01f);
+        CHECK(Of(crew)->pose[14] < -1000 && Of(mark)->pose[14] == 16.5f && Of(globe)->pose[14] == 22.84f && Of(globe)->wide[0] == 1 && Of(first_star)->pose[14] == 21.84f);
+        CHECK(synced == 240 && fabsf(LampOf(100, 0x2C) - 80 / 5.76f) < 0.01f && fabsf(LampOf(100, 0x34) - 5) < 0.01f);
+        Of(rover)->pose[14] = 17; /* walks about: the game puts it where it is */
         float last = camera_pose[11];
         for (int i = 0; i <= 60; i++) { float t = i / 60.0f; Run(0.02f); Render(0, 8 + 7 * t, 502 - 477 * t * t * (3 - 2 * t), t < 0.5f); step_z = fmaxf(step_z, fabsf(camera_pose[11] - last)); last = camera_pose[11]; }
         for (int i = 0; i < 40; i++) { Run(0.02f); Render(0, 15, 25, 0); step_z = fmaxf(step_z, fabsf(camera_pose[11] - last)); last = camera_pose[11]; }
@@ -421,19 +448,19 @@ int main(int argc, char** argv)
         for (int i = 0; i <= 60; i++) { float t = 1 - i / 60.0f; Run(0.02f); Render(0, 9 + 6 * t, 502 - 477 * t * t * (3 - 2 * t), t < 0.5f); step_z = fmaxf(step_z, fabsf(camera_pose[11] - last)); last = camera_pose[11]; CHECK(Of(room)->pose[14] < 30); }
         CHECK(step_z < 1.0f && last < 30);
         for (int i = 0; i < 60; i++) { Run(0.02f); Render(0, 9, 502, 1); }
-        CHECK(camera_pose[11] == 502 && camera_pose[10] == 9 && fabsf(Of(room)->pose[14] - 500) < 0.01f && fabsf(Of(room)->pose[13]) < 0.01f && Of(bridge)->pose[14] == 21 && fabsf(Of(table)->pose[14] - table_up) < 0.01f);
+        CHECK(camera_pose[11] == 502 && camera_pose[10] == 9 && fabsf(Of(room)->pose[14] - 500) < 0.01f && fabsf(Of(room)->pose[13]) < 0.01f && Of(room)->wide[0] == 1 && LampOf(100, 0x2C) == 80 && LampOf(100, 0x34) == 12 && Of(crew)->pose[14] == 16.5f && Of(rover)->pose[14] == 17 && fabsf(Of(table)->wide[0] - 2.4f) < 1e-4f && fabsf(Of(globe)->pose[14] - 505.96f) < 0.01f && Of(bridge)->pose[14] == 21 && fabsf(Of(table)->pose[14] - table_up) < 0.01f);
         /* the game cuts straight to the map and back: still a glide from the player's place, and all of it back */
-        menu.presenter = 15; Render(0, 15, 25, 0); Run(0.02f); last = 22.24f; step_z = 0;
+        menu.presenter = 15; Render(0, 15, 25, 0); Run(0.02f); last = 21.19f; step_z = 0;
         for (int i = 0; i < 40; i++) { Render(0, 15, 25, 0); step_z = fmaxf(step_z, fabsf(camera_pose[11] - last)); last = camera_pose[11]; Run(0.02f); }
         CHECK(step_z < 0.6f && last == 25 && Of(bridge)->pose[14] < -1000);
         menu.presenter = 0;
         for (int i = 0; i < 60; i++) { Run(0.02f); Render(0, 9, 502, 1); }
         CHECK(camera_pose[11] == 502 && fabsf(Of(room)->pose[14] - 500) < 0.01f && Of(bridge)->pose[14] == 21);
-        uint32_t gone[3] = {bridge, planet, camera}; Destroy(worlds[world_now], gone, 3); camera = 0;
+        uint32_t gone[] = {bridge, planet, camera, globe, crew, rover, mark}; Destroy(worlds[world_now], gone, 7); Destroy(worlds[world_now], stars, 60); camera = 0;
     }
 
     /* standing on places: a moved station's does nothing, one left below opens its menu, once for each visit */
-    Stand(0, 10.8f, 0); CHECK(opened == 0);
+    Stand(0, 11, 0); CHECK(opened == 0);
     Stand(30, -12.4f, 0.25f); CHECK(opened == 8);
     opened = 0; Run(3); CHECK(opened == 0);
     Stand(30, 0, 0); Stand(30, -12.4f, 0.25f); CHECK(opened == 8);
@@ -441,7 +468,9 @@ int main(int argc, char** argv)
     Me()[2] = 400; Run(2); CHECK(High() && fabsf(Me()[2] - 500.3f) < 0.1f);
     /* the hellpods are below; the menu has the way back */
     Stand(11, -110, -4); CHECK(!High() && ShipBelow()); Run(3); CHECK(!High());
-    Key(); Click("GO BACK UP"); Run(3); CHECK(High() && !ShipBelow());
+    Key(); Click("GO BACK UP"); teleport_fails = 7; Key(); Run(6); CHECK(!High() && teleport_fails == 7); is_open[1] = 0; Watch(); Run(16); CHECK(High() && !ShipBelow()); /* not while a menu is open, and not given up at once */
+    /* walked on at once: still aboard */
+    Stand(11, -110, -4); Key(); Click("GO BACK UP"); for (int i = 0; i < 100 && !High(); i++) Run(0.05f); Me()[1] += 9; Run(2); CHECK(fabsf(Me()[1] - 13) < 0.01f && !strcmp(ShipState(), "You are aboard Flagship."));
     /* down again: everything is taken away and put back */
     Fly("SUPER DESTROYER"); Run(4);
     CHECK(!High() && alive == ship_units && fabsf(Me()[0] - 1) < 0.01f && fabsf(PosOf(22)[2] - 20.04f) < 0.01f && fabsf(Of(*(uint32_t*)(ent_desc[20] + 12))->pose[14] - 20.24f) < 0.01f);
@@ -469,7 +498,7 @@ int main(int argc, char** argv)
     CHECK(!High() && alive == ship_units && strstr(ShipState(), "could not be built"));
     package_state = HF_PACKAGE_LOADING; Fly("FLAGSHIP"); Run(45); CHECK(!High() && alive == ship_units); package_state = HF_PACKAGE_RESIDENT;
     /* a teleport that never works: the same */
-    teleport_fails = 1000; Fly("FLAGSHIP"); Run(20); CHECK(!High() && alive == ship_units && strstr(ShipState(), "could not be boarded")); teleport_fails = 0;
+    teleport_fails = 1000; Fly("FLAGSHIP"); Run(40); CHECK(!High() && alive == ship_units && strstr(ShipState(), "could not be boarded")); teleport_fails = 0;
 
     /* the way down fails: the floor stays under the player */
     Fly("FLAGSHIP"); Run(8); CHECK(High());

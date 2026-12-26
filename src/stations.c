@@ -3,8 +3,12 @@
  * standing come from the Developer Section by Riggs and the Deck Crew Modding Team, modified (see NOTICE). */
 #include "yard.h"
 
-#define SHIP_FLOOR 20.24f /* the height of the bridge's floor */
+#define SHIP_FLOOR 20.24f  /* the height of the bridge's floor */
+#define TABLE_FLOOR 19.6f  /* and of the lower one around the war table */
+#define TABLE_Z 20.84f     /* the war table's top, where the hologram's own unit is */
 #define BIG 1e9f
+#define TABLE_REACH 1.5f /* metres the prompt goes out from the middle of a large war table: it and the game's table around it stay inside */
+#define TABLE_NEAR 7.0f   /* the player is at that table */
 
 typedef struct Part { uint64_t resource; int which; Station station; float x, y; const char* name; } Part; /* x, y: the middle of its group on the bridge, BIG: itself */
 static const Part kParts[] = {
@@ -33,10 +37,12 @@ typedef struct Seen { uint64_t resource; uint32_t entity; } Seen;
 static Seen g_seen[64];
 static int g_seen_n;
 typedef struct Moved { uint32_t entity; uint64_t resource; float from[3], to[3]; } Moved;
+enum { TABLE_MAP, TABLE_BODY, TABLE_OFFICER }; /* the war table's parts in kParts: the hologram on it, the table with its prompt, who stands at it */
 static Moved g_moved[PARTS_N + MAX_PODS];
+static int g_large; /* the war table is the ship's own large one */
 static int g_moved_n, g_pods_moved, g_station_moved[ST_COUNT];
 
-void StationsForget(void) { g_seen_n = g_moved_n = g_pods_moved = 0; memset(g_station_moved, 0, sizeof g_station_moved); }
+void StationsForget(void) { g_large = g_seen_n = g_moved_n = g_pods_moved = 0; memset(g_station_moved, 0, sizeof g_station_moved); }
 
 void StationsSpawned(const HfSpawnEvent* e)
 {
@@ -85,16 +91,34 @@ static int Put(HfMod* mod, uint32_t entity, uint32_t unit, const float to[3])
 /* Moves one, `x` and `y` being the point of the bridge that comes to `spot`. */
 static int Move(HfMod* mod, const Ship* s, uint64_t resource, int which, const float spot[3], float x, float y, const char* name)
 {
+    int table = resource == kParts[TABLE_MAP].resource || resource == kParts[TABLE_BODY].resource || resource == kParts[TABLE_OFFICER].resource;
+    float wide = table && s->table_scale > 0.0f ? s->table_scale : 1.0f;
     const HfApi* hf = HF_API(mod);
     uint32_t entity = Find(resource, which), unit = UnitOf(mod, entity, resource);
     float from[3];
     if (unit == 0 || !Where(mod, entity, unit, from)) { hf->log(mod, "station: the %s was not found", name); return 0; }
-    float to[3] = {s->origin[0] + spot[0] + (x == BIG ? 0.0f : from[0] - x), s->origin[1] + spot[1] + (y == BIG ? 0.0f : from[1] - y), s->origin[2] + spot[2] + from[2] - SHIP_FLOOR};
+    float to[3] = {s->origin[0] + spot[0] + (x == BIG ? 0.0f : (from[0] - x) * wide), s->origin[1] + spot[1] + (y == BIG ? 0.0f : (from[1] - y) * wide), s->origin[2] + spot[2] + from[2] - (table ? TABLE_FLOOR : SHIP_FLOOR)};
+    if (resource == kParts[TABLE_MAP].resource && s->table_scale > 0.0f) to[2] = s->origin[2] + spot[2] + s->table_top;
     if (!Put(mod, entity, unit, to)) { hf->log(mod, "station: the %s stayed where it was", name); return 0; }
     Moved* m = &g_moved[g_moved_n++];
     *m = (Moved){entity, resource, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}};
     hf->log(mod, "station: the %s went from %.1f %.1f %.1f to %.1f %.1f %.1f", name, (double)from[0], (double)from[1], (double)from[2], (double)to[0], (double)to[1], (double)to[2]);
     return 1;
+}
+
+/* With a large war table on the ship: the game's hologram is as large as that, and the game's own table, which is inside it, is not seen. */
+static void Fit(HfMod* mod, float scale, int body_seen)
+{
+    HfFn_UnitSetLocalScale size = hf_fn_UnitSetLocalScale(mod);
+    HfFn_UnitSetUnitVisibility show = hf_fn_UnitSetUnitVisibility(mod);
+    const float to[3] = {scale, scale, scale};
+    for (int i = 0; i < g_moved_n; i++)
+    {
+        uint32_t unit = UnitOf(mod, g_moved[i].entity, g_moved[i].resource);
+        if (unit == 0 || !HasPlace(mod, unit)) continue;
+        if (g_moved[i].resource == kParts[TABLE_MAP].resource && size != NULL) size(unit, 0, to);
+        if (g_moved[i].resource == kParts[TABLE_BODY].resource && show != NULL && body_seen >= 0) show(unit, (uint8_t)body_seen, 1);
+    }
 }
 
 void StationsMove(HfMod* mod, const Ship* s)
@@ -111,6 +135,8 @@ void StationsMove(HfMod* mod, const Ship* s)
                 else g_station_moved[kParts[i].station] &= ok;
                 break;
             }
+    g_large = s->table_scale > 0.0f && g_station_moved[ST_WAR_TABLE];
+    if (g_large) Fit(mod, s->table_scale, 0);
     if (!g_settings.hellpods || s->pods_n < 4) return;
     int n = Move(mod, s, LAUNCHER, 0, s->pods[0], BIG, BIG, "hellpod launcher");
     for (int i = 1; i < s->pods_n; i++) if (Find(POD, i - 1) != 0) n += Move(mod, s, POD, i - 1, s->pods[i], BIG, BIG, "hellpod");
@@ -121,6 +147,8 @@ void StationsMove(HfMod* mod, const Ship* s)
 void StationsBack(HfMod* mod)
 {
     int n = 0;
+    if (g_large) Fit(mod, 1.0f, 1);
+    g_large = 0;
     for (int i = 0; i < g_moved_n; i++)
     {
         uint32_t unit = UnitOf(mod, g_moved[i].entity, g_moved[i].resource);
@@ -131,27 +159,44 @@ void StationsBack(HfMod* mod)
     memset(g_station_moved, 0, sizeof g_station_moved);
 }
 
-int StationsTableWay(const Ship* s, float way[3])
+int StationsTableWay(const Ship* s, Way* way)
 {
     for (int i = 0; i < s->spots_n; i++)
     {
         const float* at = s->spots[i].at;
         if (s->spots[i].station != ST_WAR_TABLE) continue;
-        way[0] = kParts[0].x - s->origin[0] - at[0];
-        way[1] = kParts[0].y - s->origin[1] - at[1];
-        way[2] = SHIP_FLOOR - s->origin[2] - at[2];
+        *way = (Way){{s->origin[0] + at[0], s->origin[1] + at[1], s->origin[2] + at[2] + (s->table_scale > 0.0f ? s->table_top : TABLE_Z - TABLE_FLOOR)},
+                     {kParts[0].x, kParts[0].y, TABLE_Z}, s->table_scale > 0.0f ? 1.0f / s->table_scale : 1.0f};
         return 1;
     }
     return 0;
 }
 
-void StationsTable(HfMod* mod, int home)
+void StationsTable(HfMod* mod, const Ship* s, int home)
 {
     for (int i = 0; i < g_moved_n; i++)
     {
         const Moved* m = &g_moved[i];
-        uint32_t unit = m->resource == kParts[0].resource ? UnitOf(mod, m->entity, m->resource) : 0;
+        int comes = m->resource == kParts[TABLE_MAP].resource || (!g_large && m->resource == kParts[TABLE_BODY].resource); /* a large table is the ship's own, and comes with the rooms */
+        uint32_t unit = comes ? UnitOf(mod, m->entity, m->resource) : 0;
         if (unit != 0) Put(mod, m->entity, unit, home ? m->from : m->to);
+    }
+    if (g_large) Fit(mod, home ? 1.0f : s->table_scale, -1);
+}
+
+void StationsReach(HfMod* mod, const Ship* s, const float at[3])
+{
+    Way way;
+    if (!g_large || !StationsTableWay(s, &way)) return;
+    float x = at[0] - way.from[0], y = at[1] - way.from[1], far = hypotf(x, y), out = fminf(far - 2.0f, TABLE_REACH);
+    if (far > TABLE_NEAR || out <= 0.0f || fabsf(at[2] - way.from[2]) > 3.0f) return;
+    for (int i = 0; i < g_moved_n; i++)
+    {
+        const Moved* m = &g_moved[i];
+        uint32_t unit = m->resource == kParts[TABLE_BODY].resource ? UnitOf(mod, m->entity, m->resource) : 0;
+        float is[3];
+        const float to[3] = {way.from[0] + x / far * out, way.from[1] + y / far * out, m->to[2]};
+        if (unit != 0 && Where(mod, m->entity, unit, is) && hypotf(is[0] - to[0], is[1] - to[1]) > 0.1f) Put(mod, m->entity, unit, to);
     }
 }
 
@@ -171,12 +216,18 @@ static int Near(const Ship* s, const float spot[3], const float at[3])
     return hypotf(at[0] - s->origin[0] - spot[0], at[1] - s->origin[1] - spot[1]) < PAD_RADIUS && fabsf(at[2] - s->origin[2] - spot[2]) < 1.5f;
 }
 
+/* The middle of a large war table cannot be stood on: its rim will do. */
+static int AtTable(const Ship* s, const float spot[3], const float at[3])
+{
+    return s->table_scale > 0.0f && hypotf(at[0] - s->origin[0] - spot[0], at[1] - s->origin[1] - spot[1]) < 1.9f * s->table_scale && fabsf(at[2] - s->origin[2] - spot[2]) < 1.5f;
+}
+
 PadHit PadsTick(HfMod* mod, const Ship* s, const float at[3], float dt)
 {
     static const int32_t menus[ST_COUNT] = {[ST_WAR_TABLE] = 15, [ST_ARMORY] = 5, [ST_MANAGEMENT] = 8, [ST_CONTROL] = 6, [ST_LOADOUT] = 14};
     int station = -1, pod = -1;
     for (int i = 0; i < s->spots_n; i++)
-        if (menus[s->spots[i].station] != 0 && !g_station_moved[s->spots[i].station] && Near(s, s->spots[i].at, at)) station = (int)s->spots[i].station;
+        if (menus[s->spots[i].station] != 0 && !g_station_moved[s->spots[i].station] && (Near(s, s->spots[i].at, at) || (s->spots[i].station == ST_WAR_TABLE && AtTable(s, s->spots[i].at, at)))) station = (int)s->spots[i].station;
     if (!HellpodsMoved()) for (int i = 0; i < s->pods_n; i++) if (Near(s, s->pods[i], at)) pod = i;
     if (station < 0 && pod < 0) { P.still = 0.0f; if ((P.away += dt) > 0.5f) P.armed = 1; return PAD_NONE; }
     P.away = 0.0f;

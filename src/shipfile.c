@@ -79,6 +79,7 @@ static int Take(Ship* s, const char* what, Line* given, Orbital** last)
         }
     }
     else if (Same(what, "lamp")) { if (ROOM_FOR(s->lamps_n, MAX_LAMPS)) Place(&l, s->lamps[s->lamps_n++]); }
+    else if (Same(what, "table")) { s->table_scale = Number(&l, 1.0f, 6.0f); s->table_top = Number(&l, 0.3f, 3.0f); }
     else if (Same(what, "hellpod")) { if (ROOM_FOR(s->pods_n, MAX_PODS)) Place(&l, s->pods[s->pods_n++]); }
     else if (Same(what, "station"))
     {
