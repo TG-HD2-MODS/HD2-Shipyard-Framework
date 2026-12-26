@@ -331,7 +331,10 @@ int main(int argc, char** argv)
     mods[2] = (HfModInfo){.id = "tg.drill-hall", .folder = argv[2]};
     mods[3] = (HfModInfo){.id = "tg.buzzard-port", .folder = "/nowhere"};
     mods_n = 4;
+    /* the last start ended while a ship was coming up: this one stays on the Super Destroyer */
+    strcpy(g_settings.ship, "tg.flagship"); g_settings.trying = 1; CHECK(SettingsSave()); g_settings.ship[0] = 0; g_settings.trying = 0;
     CHECK(hellforge_mod_init(&api, MOD) == 0);
+    CHECK(g_want == -1 && !g_settings.trying); { char s[80]; strcpy(s, g_settings.ship); SettingsLoad(MOD); CHECK(!s[0] && !g_settings.ship[0] && !g_settings.trying); }
     CHECK(g_ship_count == 2 && !strcmp(g_ships[0]->mod, "tg.drill-hall") && g_ships[1]->pods_n == 8 && n_strat == 3 && !strcmp(strat_name[0], "tg.flagship/broadside"));
     rows(MOD, HF_EVENT_PROJECTILES_READY, NULL);
     CHECK(shot[0].velocity > 0);
@@ -471,6 +474,10 @@ int main(int argc, char** argv)
     Fly("FLAGSHIP"); Run(8); CHECK(High());
     teleport_fails = 1000; Fly("SUPER DESTROYER"); Run(12); CHECK(High() && alive > ship_units); teleport_fails = 0;
 
+    /* on disk while it comes up, gone once the player has been aboard for a while */
+    Fly("SUPER DESTROYER"); Run(4); Fly("DRILL HALL"); Run(3); g_settings.trying = 0; SettingsLoad(MOD); CHECK(g_settings.trying);
+    Run(16); CHECK(High()); g_settings.trying = 1; SettingsLoad(MOD); CHECK(!g_settings.trying);
+    Fly("SUPER DESTROYER"); Run(4); Fly("FLAGSHIP"); Run(12);
     /* the choice was kept */
     { Settings was = g_settings; memset(&g_settings, 0, sizeof g_settings); SettingsLoad(MOD); CHECK(!strcmp(was.ship, g_settings.ship) && g_settings.hellpods == 1 && g_settings.key == 0x73); }
 

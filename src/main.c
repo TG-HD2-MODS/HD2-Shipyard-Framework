@@ -8,6 +8,7 @@
 #define TRIES 5
 #define FALLEN 60.0f     /* metres under the ship's lowest solid */
 #define LOGIN_MOST 20.0f /* seconds to wait for what the player owns */
+#define SAFE 10.0f       /* seconds aboard until the ship counts as one that does not end the game */
 #define SHARE_SHIP 1u
 
 Ship* g_ships[MAX_SHIPS];
@@ -36,6 +37,14 @@ static void Say(HfMod* mod, const char* text, const char* name)
     snprintf(g_state, sizeof g_state, text, name);
     HF_API(mod)->log(mod, "%s", g_state);
     HF_API(mod)->set_status(mod, g_state);
+}
+
+/* Kept on disk while the player's ship comes up. Found there at the next start, the game ended then: that ship is not flown by itself. */
+static void Trying(HfMod* mod, int on)
+{
+    if (g_settings.trying == on) return;
+    g_settings.trying = on;
+    if (!SettingsSave()) HF_API(mod)->log(mod, "settings: not saved");
 }
 
 void ShipChoose(HfMod* mod, int index)
@@ -113,8 +122,9 @@ static int Go(HfMod* mod, const float to[3], const float at[3])
 static int Busy(HfMod* mod) { return MenuOpen(mod) || PickerOpen(); } /* the player is at a menu: not moved now */
 static void Next(Phase p) { g_phase = p; g_clock = 0.0f; g_tries = 0; }
 
-static void Drop(void) /* the ship's world went, with all that was put in it */
+static void Drop(HfMod* mod) /* the ship's world went, with all that was put in it */
 {
+    Trying(mod, 0);
     RoomForget();
     StationsForget();
     ViewForget();
@@ -133,7 +143,7 @@ static void ShipTick(HfMod* mod, float dt)
     g_clock += dt;
     if (!EntityAt(mod, g_body, at) || g_on_ship < SETTLE) return;
     if (!g_has_home) { g_has_home = 1; memcpy(g_home, at, sizeof g_home); }
-    if (g_phase != BELOW && g_phase != STUCK && RoomGone(mod)) { hf->log(mod, "the ship is gone from the world"); Drop(); return; }
+    if (g_phase != BELOW && g_phase != STUCK && RoomGone(mod)) { hf->log(mod, "the ship is gone from the world"); Drop(mod); return; }
     int want = Wanted(mod);
     if (g_phase != ABOARD) ViewEnd(mod);
     switch (g_phase)
@@ -145,6 +155,7 @@ static void ShipTick(HfMod* mod, float dt)
         g_flown = want;
         g_low = 1e9f;
         for (int i = 0; i < g_ships[want]->solids_n; i++) g_low = fminf(g_low, g_ships[want]->origin[2] + g_ships[want]->solids[i].at[2]);
+        if (want == g_want) Trying(mod, 1);
         RoomBegin(mod, g_ships[want]);
         Say(mod, "%s is being brought alongside.", g_ships[want]->name);
         Next(BUILDING);
@@ -153,8 +164,8 @@ static void ShipTick(HfMod* mod, float dt)
     {
         RoomState r = want == g_flown ? RoomTick(mod, dt) : ROOM_NONE;
         if (r == ROOM_UP) { StationsMove(mod, g_ships[g_flown]); Next(GOING_UP); }
-        else if (r == ROOM_FAILED) { Say(mod, "%s could not be built. The log says why.", g_ships[g_flown]->name); RoomForget(); g_flown = -1; Next(STUCK); }
-        else if (r == ROOM_NONE) { RoomRemove(mod); g_flown = -1; Next(BELOW); }
+        else if (r == ROOM_FAILED) { Say(mod, "%s could not be built. The log says why.", g_ships[g_flown]->name); RoomForget(); Trying(mod, 0); g_flown = -1; Next(STUCK); }
+        else if (r == ROOM_NONE) { RoomRemove(mod); Trying(mod, 0); g_flown = -1; Next(BELOW); }
         break;
     }
     case GOING_UP:
@@ -169,12 +180,14 @@ static void ShipTick(HfMod* mod, float dt)
             Say(mod, "%s could not be boarded. The log says why.", g_ships[g_flown]->name);
             StationsBack(mod);
             RoomRemove(mod);
+            Trying(mod, 0);
             g_flown = -1;
             Next(STUCK);
         }
         break;
     }
     case ABOARD:
+        if (g_clock > SAFE) Trying(mod, 0);
         RoomTick(mod, dt);
         if (!g_visit_pods) ViewTick(mod, g_ships[g_flown], dt);
         if (want != g_flown) { Next(GOING_DOWN); break; }
@@ -201,6 +214,7 @@ static void ShipTick(HfMod* mod, float dt)
         {
             StationsBack(mod);
             RoomRemove(mod);
+            Trying(mod, 0);
             g_flown = -1;
             g_visit_pods = 0;
             Say(mod, "You are on the Super Destroyer.%s", "");
@@ -225,8 +239,8 @@ static void Tick(HfMod* mod, float dt, void* user)
 
 static void OnState(HfMod* mod, const HfStateEvent* e, void* user)
 {
-    (void)mod; (void)user;
-    if (e->to == HF_STATE_PREPARE_SHIP || e->from == HF_STATE_SHIP) { Drop(); g_on_ship = 0.0f; g_body = 0; }
+    (void)user;
+    if (e->to == HF_STATE_PREPARE_SHIP || e->from == HF_STATE_SHIP) { Drop(mod); g_on_ship = 0.0f; g_body = 0; }
     if (e->from == HF_STATE_MISSION) OrbitalsClear();
 }
 static void OnSpawn(HfMod* mod, const HfSpawnEvent* e, void* user)
@@ -285,6 +299,12 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* hf, HfMod* mod)
     hf->log(mod, "Shipyard, Pre-Release Build %d", YARD_BUILD);
     SettingsLoad(mod);
     FindShips(hf, mod);
+    if (g_settings.trying)
+    {
+        hf->log(mod, "the game ended while \"%s\" was coming up, so it starts on the Super Destroyer", g_settings.ship);
+        g_settings.ship[0] = 0;
+        Trying(mod, 0);
+    }
     for (int i = 0; i < g_ship_count; i++) if (!strcmp(g_ships[i]->mod, g_settings.ship)) g_want = i;
     OrbitalsAdd(hf, mod);
     MenuAdd(hf, mod);

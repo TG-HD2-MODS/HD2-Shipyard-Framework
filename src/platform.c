@@ -98,6 +98,7 @@ void SettingsLoad(HfMod* mod)
         if (!strcmp(line, "ship")) snprintf(g_settings.ship, sizeof g_settings.ship, "%.*s", NAME_SIZE - 1, is);
         if (!strcmp(line, "stations")) g_settings.stations = v != 0;
         if (!strcmp(line, "hellpods")) g_settings.hellpods = v != 0;
+        if (!strcmp(line, "trying")) g_settings.trying = v != 0;
         if (!strcmp(line, "lamps")) g_settings.lamps = v != 0;
         if (!strcmp(line, "key") && v > 0 && v < 256) g_settings.key = v;
         if (!strcmp(line, "tab_x") && v > 0 && v < 10000) g_settings.tab[0] = v;
@@ -112,6 +113,6 @@ int SettingsSave(void)
     PathChar path[PATH_SIZE], fresh[PATH_SIZE];
     FILE* f = SavePath(path, FILE_NAME) && SavePath(fresh, FILE_NEW) ? Open(fresh, "w") : NULL;
     if (f == NULL) return 0;
-    int ok = fprintf(f, "ship=%s\nstations=%d\nhellpods=%d\nlamps=%d\nkey=%d\ntab_x=%d\ntab_y=%d\n", g_settings.ship, g_settings.stations, g_settings.hellpods, g_settings.lamps, g_settings.key, g_settings.tab[0], g_settings.tab[1]) > 0;
+    int ok = fprintf(f, "ship=%s\nstations=%d\nhellpods=%d\nlamps=%d\nkey=%d\ntab_x=%d\ntab_y=%d\ntrying=%d\n", g_settings.ship, g_settings.stations, g_settings.hellpods, g_settings.lamps, g_settings.key, g_settings.tab[0], g_settings.tab[1], g_settings.trying) > 0;
     return fclose(f) == 0 && ok && Replace(fresh, path);
 }

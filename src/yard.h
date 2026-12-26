@@ -88,7 +88,7 @@ void BuyForget(void);        /* that note is old */
 /* platform.c */
 char* ReadText(const char* folder, const char* file, size_t most); /* to free(); NULL: not there or too big */
 void PictureRead(const char* folder, Picture* out); /* the folder's preview.img */
-typedef struct Settings { char ship[NAME_SIZE]; int stations, hellpods, lamps, key, tab[2]; } Settings; /* tab: the middle of the SHIPS tab in Ship Management, in 1920 x 1080 */
+typedef struct Settings { char ship[NAME_SIZE]; int stations, hellpods, lamps, key, tab[2], trying; } Settings; /* trying: the ship is coming up, and is not yet known to be safe; tab: the middle of the SHIPS tab in Ship Management, in 1920 x 1080 */
 extern Settings g_settings;
 void SettingsLoad(HfMod* mod);
 int SettingsSave(void);
